@@ -1434,6 +1434,14 @@ class Launcher : Form {
 
     [STAThread]
     static void Main(string[] args) {
+        try { Run(args); } catch (Exception ex) {   // say why it didn't start (and keep it: launcher-error.log next to the launcher)
+            string log = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "launcher-error.log");
+            try { File.WriteAllText(log, DateTime.Now + "\r\n" + ex); } catch (Exception) { }
+            MessageBox.Show("The launcher couldn't start:\r\n\r\n" + ex.Message + "\r\n\r\nDetails are in " + log, "Super Sluggers", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    static void Run(string[] args) {
         try { SetProcessDPIAware(); } catch (Exception) { }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
