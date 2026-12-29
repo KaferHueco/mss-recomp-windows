@@ -162,7 +162,12 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
     u16 btn = 0;
     float nx = 0, ny = 0, pdx = 0, pdy = 0, rest[3] = {0, 0, 1};
     int nc = 0, nz = 0, shake = 0, nunchuk = 1, gesture = 0;
-    {   /* MODE_WIIMOTE: the buttons themselves */
+    if (mode == MODE_PAD) {
+        ControlsOut o;
+        controls_tick(pl, ch, &o);
+        btn = o.buttons; pdx = o.ptr_dx; pdy = o.ptr_dy;
+        nunchuk = 0;
+    } else {   /* MODE_WIIMOTE: the buttons themselves */
 #define V(a) input_value_p(pl, ACT_##a)
 #define H(a) input_pressed_p(pl, ACT_##a)
         static const struct { Action a; u16 bit; } B[] = {
