@@ -160,6 +160,11 @@ void controls_tick(int pl, int ch, ControlsOut *out) {
     static u32 tick[4];
     u32 t = ++tick[pl];
     int beat = (t / 3) % 2 == 0;   /* for the game's "tap repeatedly": 10 taps a second */
+    /* dashing is tapping; holding the button taps by itself */
+    static u8 dash_held[4];
+    int dash = HELD(FIELD_DASH) || HELD(RUN_DASH);
+    dash_held[pl] = (u8)(!dash ? 0 : dash_held[pl] < 255 ? dash_held[pl] + 1 : 255);
+    int tapping = dash_held[pl] < 15 || beat;
     if (HELD(MENU_PAUSE)) b |= WII_PLUS;
     if (HELD(MENU_MINUS)) b |= WII_MINUS;
     if (HELD(MENU_HOME)) b |= WII_HOME;
@@ -212,7 +217,7 @@ void controls_tick(int pl, int ch, ControlsOut *out) {
     case P_FIELD:
         b |= dir;
         if (HELD(FIELD_THROW)) b |= WII_2;
-        if (HELD(FIELD_DASH)) b |= WII_1;
+        if (HELD(FIELD_DASH) && (tapping || HELD(FIELD_THROW))) b |= WII_1;   /* (with the throw button: an attack) */
         if (HELD(FIELD_SWAP)) b |= WII_A;
         if (HELD(FIELD_ATTACK)) b |= WII_1 | WII_2;
         break;
@@ -220,7 +225,7 @@ void controls_tick(int pl, int ch, ControlsOut *out) {
         b |= dir;
         if (HELD(RUN_ADVANCE)) { b |= WII_1; going_back[pl] = 0; }
         if (HELD(RUN_RETURN)) { b |= WII_2; going_back[pl] = 1; }
-        if (HELD(RUN_DASH)) b |= going_back[pl] ? WII_2 : WII_1;   /* the way they are running */
+        if (HELD(RUN_DASH) && tapping) b |= going_back[pl] ? WII_2 : WII_1;   /* the way they are running */
         break;
     default:   /* paused, a minigame, a close play: the game's four buttons */
         b |= dir;

@@ -32,12 +32,12 @@
     X(PITCH_CENTER,   "Back to the middle of the mound", "Pitching") \
     X(PITCH_PICKOFF,  "Pick off a runner (aim at a base)", "Pitching") \
     X(FIELD_THROW,    "Throw, jump, dive", "Fielding") \
-    X(FIELD_DASH,     "Dash (tap)", "Fielding") \
+    X(FIELD_DASH,     "Dash (hold or tap)", "Fielding") \
     X(FIELD_SWAP,     "Switch fielder", "Fielding") \
     X(FIELD_ATTACK,   "Attack", "Fielding") \
     X(RUN_ADVANCE,    "Advance", "Running") \
     X(RUN_RETURN,     "Go back", "Running") \
-    X(RUN_DASH,       "Dash (tap)", "Running") \
+    X(RUN_DASH,       "Dash (hold or tap)", "Running") \
     X(EX_2,           "Prompt button 1", "Minigames and close plays") \
     X(EX_1,           "Prompt button 2", "Minigames and close plays") \
     X(EX_A,           "Prompt button 3", "Minigames and close plays") \

@@ -16,10 +16,10 @@
 #include "glyphs.h"
 #include "prompts.h"
 
-enum { S_NONE, S_HUD, S_PANELS, S_GUIDE, S_RULES, S_ICONS, S_FONT };
+enum { S_NONE, S_HUD, S_PANELS, S_GUIDE, S_RULES, S_ICONS, S_FONT, S_TEAMS };
 static const struct { u8 sheet, fmt; u16 w, h; u32 hash; } SHEETS[] = {
     {S_HUD, 8, 1024, 1024, 0xF1571C2Eu}, {S_PANELS, 9, 1024, 1024, 0xD718B0B4u}, {S_GUIDE, 8, 1024, 512, 0x0AE46982u}, {S_RULES, 8, 1024, 1024, 0x3FAE95BBu},
-    {S_ICONS, 9, 512, 1024, 0xFC20D091u}, {S_FONT, 8, 128, 128, 0x373663DAu}};
+    {S_ICONS, 9, 512, 1024, 0xFC20D091u}, {S_FONT, 8, 128, 128, 0x373663DAu}, {S_TEAMS, 8, 1024, 1024, 0xE3D45678u}};
 static int sheet_of(const SpriteDraw *d) {
     int size = 0;
     for (size_t i = 0; i < sizeof SHEETS / sizeof *SHEETS; i++) size |= d->fmt == SHEETS[i].fmt && d->w == SHEETS[i].w && d->h == SHEETS[i].h;
@@ -335,6 +335,10 @@ int prompts_draw(const SpriteDraw *d, SpriteSwap *s) {
     case S_GUIDE: return guide_draw(d, s);
     case S_RULES:   /* the "Controls" button */
         if (d->n == 4 && is_cell(d, 964, 958, 1012, 1022)) return pad_picture(s, P_OTHER, 0, 48 * 6, 64 * 6);
+        return SPRITE_KEEP;
+    case S_TEAMS:   /* the loading screen: what each player holds (Nunchuk, upright, sideways) */
+        if (d->n == 4 && (inside(d, 474, 580, 552, 658) || inside(d, 552, 580, 630, 658) || inside(d, 474, 650, 552, 728)))
+            return pad_picture(s, P_OTHER, 0, (int)(d->u1 - d->u0) * 5, (int)(d->v1 - d->v0) * 5);
         return SPRITE_KEEP;
     case S_FONT: return font_draw(d, s);
     case S_ICONS:
