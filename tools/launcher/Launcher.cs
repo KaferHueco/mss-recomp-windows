@@ -762,7 +762,7 @@ class Launcher : Form {
         }
         modeBox = Drop(175);
         modeBox.Items.AddRange(MODE_LABELS);
-        deviceBox = Drop(190);
+        deviceBox = Drop(200);
         nunchukBox = new Toggle(false) { AccessibleName = "Nunchuk" };
         // input.c: DualShock 4 / DualSense / Switch Pro / Joy-Con motion as the Wii Remote's (swings, gyro pointer)
         motion = new Toggle(Opt("motion", "0") == "1") { AccessibleName = "Motion controls" };

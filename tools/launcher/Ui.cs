@@ -269,14 +269,10 @@ class BindList : ListBox {
     protected override void OnDrawItem(DrawItemEventArgs e) {
         if (e.Index < 0 || e.Index >= Items.Count || e.Bounds.Width < 10) return;
         var row = (BindRow)Items[e.Index];
-        // drawn whole, so a press lights up without flicker (a screen-compatible buffer: text on a Bitmap comes out rough)
-        using (var buf = BufferedGraphicsManager.Current.Allocate(e.Graphics, e.Bounds)) {
-            Draw(buf.Graphics, row, e.Bounds, (e.State & DrawItemState.Selected) != 0);
-            buf.Render(e.Graphics);
-        }
+        Draw(e.Graphics, row, e.Bounds, (e.State & DrawItemState.Selected) != 0);
     }
     void Draw(Graphics g, BindRow row, Rectangle at, bool sel) {
-        g.Clear(Ui.Card);
+        using (var b = new SolidBrush(Ui.Card)) g.FillRectangle(b, at);
         int m = Ui.S(16), W = at.Width, H = at.Height, Y = at.Y;   // (a list item starts at x 0)
         if (row.Heading != null) {
             using (var f = Ui.F(9, true)) TextRenderer.DrawText(g, row.Heading, f, new Rectangle(m, Y + Ui.S(8), W - 2 * m, H - Ui.S(8)), Ui.Accent, Ui.One);
