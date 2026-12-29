@@ -139,9 +139,12 @@ static int inside(const SpriteDraw *d, int u0, int v0, int u1, int v1) {
     return d->u0 > u0 - 3 && d->v0 > v0 - 3 && d->u1 < u1 + 3 && d->v1 < v1 + 3;
 }
 static volatile u64 close_at;       /* the frame a close play's buttons were last drawn in */
+static volatile u64 moving_at[4], standing_at;   /* ... and the little field's marks: a runner on the way to 1st, 2nd, 3rd, home; one on a base */
 static volatile u64 guide_at;       /* ... and a page of the control guide */
 static volatile int guide_part;
 unsigned long long prompts_close_play(void) { return close_at; }
+int prompts_runner_moving(void) { int m = 0; for (int i = 0; i < 4; i++) m |= (moving_at[i] && g_gpu.frames - moving_at[i] < 4) << i; return m; }
+int prompts_runner_standing(void) { return standing_at && g_gpu.frames - standing_at < 4; }
 int prompts_close_now(void) { return close_at && g_gpu.frames - close_at < 12; }
 int prompts_guide_part(void) { return guide_at && g_gpu.frames - guide_at < 6 ? guide_part : -1; }
 
@@ -224,6 +227,8 @@ static int disc_draw(SpriteSwap *s, const SpriteDraw *d, int part, int icon) {
     return show(s, picture(key, w, h, paint_disc, &p));
 }
 static int hud_draw(const SpriteDraw *d, SpriteSwap *s) {
+    if (d->n == 4 && inside(d, 554, 618, 614, 708) && d->u1 - d->u0 > 45) moving_at[(d->v0 > 655) * 2 + (d->x1 > d->x0)] = g_gpu.frames;   /* (an arrow up right, or down left; or mirrored) */
+    if (d->n == 4 && inside(d, 612, 650, 654, 692) && d->u1 - d->u0 > 25) standing_at = g_gpu.frames;
     int r = card_draw(S_HUD, d, s);
     if (r != SPRITE_KEEP || d->n != 4) return r;
     static const struct { u8 icon, close; s16 u0, v0, u1, v1; } DISC[] = {

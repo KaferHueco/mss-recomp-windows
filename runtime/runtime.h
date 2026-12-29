@@ -82,6 +82,8 @@ void controls_tick(int pl, int ch, ControlsOut *out);
 enum { GI_A, GI_B, GI_1, GI_2, GI_PLUS, GI_MINUS, GI_C, GI_Z, GI_DPAD, GI_HOME, GI_COUNT };   /* the game's button icons */
 int controls_glyph_actions(int part, int icon, int out[4]);   /* the actions an icon stands for (Action ids) */
 unsigned long long prompts_close_play(void);   /* prompts.c: the frame a close play's buttons were last on the screen */
+int prompts_runner_moving(void);    /* the little field on the screen: runners on their way to 1st (1), 2nd (2), 3rd (4), home (8) */
+int prompts_runner_standing(void);  /* ... and one on a base */
 /* glyphs.c: the button font's texture redrawn with the player's buttons (render thread) */
 int glyphs_is_button_font(int fmt, int w, int h, unsigned hash);
 /* guide: for the control guide's explanations, which are about the part of the game the page is for */

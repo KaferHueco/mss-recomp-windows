@@ -206,7 +206,7 @@ void controls_tick(int pl, int ch, ControlsOut *out) {
         pitching[pl] = (u8)hold;
         if (hold) b |= WII_2;
         if (HELD(PITCH_STAR)) b |= WII_1;
-        if (HELD(PITCH_PICKOFF)) b |= (u16)(WII_1 | dir);
+        if (HELD(PITCH_PICKOFF)) b |= (u16)(WII_A | (dir ? dir : SIDE_RIGHT));
         if (HELD(PITCH_CENTER)) b |= SIDE_DOWN;
         b |= dir & (SIDE_LEFT | SIDE_RIGHT);   /* on the mound, and curving the ball */
         /* the changeup: down (or up) while the pitch goes. Down on its own is the middle of the mound */
@@ -225,7 +225,13 @@ void controls_tick(int pl, int ch, ControlsOut *out) {
         b |= dir;
         if (HELD(RUN_ADVANCE)) { b |= WII_1; going_back[pl] = 0; }
         if (HELD(RUN_RETURN)) { b |= WII_2; going_back[pl] = 1; }
-        if (HELD(RUN_DASH) && tapping) b |= going_back[pl] ? WII_2 : WII_1;   /* the way they are running */
+        if (HELD(RUN_DASH) && tapping) {
+            /* the game dashes by tapping the button that sends the runners, which would also send the ones on a base: only
+             * while somebody is running, and with others standing, for that runner alone (with the base's direction) */
+            int to = prompts_runner_moving(), others = prompts_runner_standing();
+            if (to && going_back[pl]) b |= WII_2;
+            else if (to) b |= (u16)(WII_1 | (!others || dir ? 0 : to & 8 ? SIDE_DOWN : to & 4 ? SIDE_LEFT : to & 2 ? SIDE_UP : SIDE_RIGHT));
+        }
         break;
     default:   /* paused, a minigame, a close play: the game's four buttons */
         b |= dir;
