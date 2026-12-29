@@ -79,8 +79,7 @@ build/obj/rt_%.o: runtime/%.c runtime/cpu.h runtime/runtime.h runtime/gpu.h runt
 build/obj:
 	mkdir -p $@
 # netplay only connects machines built from the same source (line endings don't count)
-SOURCE_HASH := $(shell cat runtime/*.c runtime/*.h tools/ppcrecomp.py 2>/dev/null | tr -d '
-' | cksum | cut -d' ' -f1)
+SOURCE_HASH := $(shell cat runtime/*.c runtime/*.h tools/ppcrecomp.py 2>/dev/null | tr -d '\r' | cksum | cut -d' ' -f1)
 build/obj/rt_net.o: CFLAGS += -DRT_SOURCE_HASH=$(SOURCE_HASH)ull
 build/obj/rt_net.o: $(RT_SRC) $(wildcard runtime/*.h) tools/ppcrecomp.py
 
