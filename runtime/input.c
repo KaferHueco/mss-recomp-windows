@@ -256,7 +256,8 @@ static void write_defaults(const char *path) {
                "# A player with no pad: / joy: binding at all gets the automatic controller layout.\n"
                "# The launcher edits this file; delete it to get the defaults back.\n"
                "# Each player: mode = off / pad (button controls) / wiimote (emulated) / real (a real Wii Remote),\n"
-               "# device = auto (controllers join as they are used) / any / keyboard / controller1-4 / wiimote1-4, nunchuk = 1 / 0 (emulated remote).\n");
+               "# device = auto (controllers join as they are used) / any / keyboard / controller1-4 / wiimote1-4, nunchuk = 1 / 0 (emulated remote).\n"
+               "version = 3\n");
     for (int pl = 0; pl < NPL; pl++) {
         char dn[16];
         dev_name(pdev[pl], dn, sizeof dn);
@@ -295,7 +296,7 @@ void input_init(void) {
     for (int pl = 0; pl < NPL; pl++)
         for (int a = 0; a < ACT_COUNT; a++) set_bindings(pl, (Action)a, DEFAULTS[a] ? DEFAULTS[a] : "");
     char line[600];
-    int pl = 0;   /* lines before any [Player n] section (older files) are player 1's */
+    int pl = 0, version = 1;   /* lines before any [Player n] section (older files) are player 1's */
     while (f && fgets(line, sizeof line, f)) {
         if (line[0] == '[') {
             int n;
@@ -310,8 +311,9 @@ void input_init(void) {
         while (e > k && isspace((unsigned char)e[-1])) *--e = 0;
         v[strcspn(v, "\r\n")] = 0;
         while (isspace((unsigned char)*v)) v++;
-        if (!strcasecmp(k, "mode")) {
-            pmode[pl] = !strcasecmp(v, "off") ? MODE_OFF : !strcasecmp(v, "real") ? MODE_REAL : !strcasecmp(v, "wiimote") ? MODE_WIIMOTE : MODE_PAD;
+        if (!strcasecmp(k, "version")) { version = atoi(v); continue; }
+        if (!strcasecmp(k, "mode")) {   /* files from before the button controls (version 3): everybody gets those */
+            pmode[pl] = !strcasecmp(v, "off") ? MODE_OFF : !strcasecmp(v, "real") ? MODE_REAL : !strcasecmp(v, "wiimote") && version >= 3 ? MODE_WIIMOTE : MODE_PAD;
             continue;
         }
         if (!strcasecmp(k, "device")) { pdev[pl] = dev_parse(v); continue; }
