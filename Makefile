@@ -65,8 +65,8 @@ build/obj-gecko/%.o: build/gen-gecko/%.c runtime/cpu.h
 	@mkdir -p build/obj-gecko
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/Launcher.exe: tools/launcher/Launcher.cs tools/launcher/launcher.ico | build/obj
-	"$(CSC)" -nologo -target:winexe '-out:build\Launcher.exe' '-win32icon:tools\launcher\launcher.ico' -r:System.Windows.Forms.dll -r:System.Drawing.dll 'tools\launcher\Launcher.cs'
+build/Launcher.exe: tools/launcher/Launcher.cs tools/launcher/Ui.cs tools/launcher/launcher.ico | build/obj
+	"$(CSC)" -nologo -target:winexe '-out:build\Launcher.exe' '-win32icon:tools\launcher\launcher.ico' -r:System.Windows.Forms.dll -r:System.Drawing.dll 'tools\launcher\Launcher.cs' 'tools\launcher\Ui.cs'
 
 # Windows: the SDL DLLs next to the .exe, so build/ runs outside the MSYS2 shell too
 build/%.dll: $(DLL_DIR)%.dll
@@ -79,7 +79,8 @@ build/obj/rt_%.o: runtime/%.c runtime/cpu.h runtime/runtime.h runtime/gpu.h runt
 build/obj:
 	mkdir -p $@
 # netplay only connects machines built from the same source (line endings don't count)
-SOURCE_HASH := $(shell cat runtime/*.c runtime/*.h tools/ppcrecomp.py 2>/dev/null | tr -d '' | cksum | cut -d' ' -f1)
+SOURCE_HASH := $(shell cat runtime/*.c runtime/*.h tools/ppcrecomp.py 2>/dev/null | tr -d '
+' | cksum | cut -d' ' -f1)
 build/obj/rt_net.o: CFLAGS += -DRT_SOURCE_HASH=$(SOURCE_HASH)ull
 build/obj/rt_net.o: $(RT_SRC) $(wildcard runtime/*.h) tools/ppcrecomp.py
 

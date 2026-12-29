@@ -49,6 +49,18 @@ static class Names {
         return b;
     }
 
+    // short, for the list
+    static readonly Dictionary<string, string> Tiny = new Dictionary<string, string> {
+        {"back", "Back"}, {"guide", "Guide"}, {"start", "Start"}, {"ls", "L stick click"}, {"rs", "R stick click"},
+        {"up", "D-pad up"}, {"down", "D-pad down"}, {"left", "D-pad left"}, {"right", "D-pad right"},
+        {"lx-", "L stick left"}, {"lx+", "L stick right"}, {"ly-", "L stick up"}, {"ly+", "L stick down"},
+        {"rx-", "R stick left"}, {"rx+", "R stick right"}, {"ry-", "R stick up"}, {"ry+", "R stick down"}};
+    public static string Short(string b) {
+        if (b.StartsWith("pad:")) { string n, k = b.Substring(4); return Tiny.TryGetValue(k, out n) ? n : k.ToUpperInvariant(); }
+        if (b.StartsWith("key:")) return "Key " + b.Substring(4);
+        return Pretty(b);
+    }
+
     // Windows Forms key -> SDL key name (what the game's bindings use); null if not bindable
     public static string SdlKey(Keys k) {
         if (k >= Keys.A && k <= Keys.Z) return k.ToString();
@@ -104,14 +116,15 @@ class CaptureDialog : Form {
     Process pad;
 
     public CaptureDialog(string label, string game) {
-        Text = "Add binding";
+        Text = "Set input";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = MinimizeBox = false;
-        ClientSize = new Size(440, 150);
+        ClientSize = new Size(Ui.S(440), Ui.S(170));
+        BackColor = Ui.Card;
         KeyPreview = true;
         var l = new Label {
-            Text = "Binding \"" + label + "\"\r\n\r\nPress a key, click a mouse button here, or press a controller button / move a stick.\r\n\r\nEsc cancels.",
+            Text = label + "\r\n\r\nPress a controller button, move a stick, press a key, or click a mouse button here.\r\n\r\nEsc cancels.",
             Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 10)
         };
         l.MouseDown += OnMouse;
@@ -278,15 +291,17 @@ class PictureDialog : Form {
         MaximizeBox = MinimizeBox = false;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Font = Ui.F(9.5f, false);
+        BackColor = Ui.Card;
         var t = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Padding = new Padding(10) };
         slotBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 256 };
         slotBox.Items.AddRange(new object[] { "File 1", "File 2", "File 3" });
         dither = new CheckBox { Text = "Dither (smoother for photos)", AutoSize = true };
         now = new PictureBox { Width = 256, Height = 256, BorderStyle = BorderStyle.FixedSingle };
         next = new PictureBox { Width = 256, Height = 256, BorderStyle = BorderStyle.FixedSingle };
-        var choose = new Button { Text = "Choose image...", AutoSize = true };
-        var apply = new Button { Text = "Use this picture", AutoSize = true };
-        var close = new Button { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var choose = new FlatBtn("Choose image...");
+        var apply = new FlatBtn("Use this picture", true);
+        var close = new FlatBtn("Close") { DialogResult = DialogResult.Cancel };
         status = new Label { AutoSize = true, MaximumSize = new Size(530, 0) };
         t.Controls.Add(slotBox, 0, 0);
         t.Controls.Add(new Label { Text = "Now", AutoSize = true }, 0, 1);
@@ -366,48 +381,144 @@ class Launcher : Form {
     readonly Dictionary<string, string> options = new Dictionary<string, string>();
     readonly PlayerCfg[] players = new PlayerCfg[4];
     int cur;   // the player shown in the Controls tab
-    TabControl tabs;
-    ListView list;
-    ComboBox playerBox, modeBox, deviceBox;
-    CheckBox nunchukBox;
-    Label modeHelp;
+    readonly List<PageView> pages = new List<PageView>();
+    readonly List<NavItem> nav = new List<NavItem>();
+    Panel content;
+    readonly PlayerCard[] cards = new PlayerCard[4];
+    BindList list;
+    ComboBox modeBox, deviceBox;
+    Toggle nunchukBox;
+    Txt modeHelp, listTitle;
+    FlatBtn autoBtn;
     bool filling;
-    List<string> padNames = new List<string>();
+    readonly SortedDictionary<int, string> pads = new SortedDictionary<int, string>();   // connected controllers by slot (WatchPads)
     static readonly string[] MODES = { "off", "wiimote", "real" };
-    static readonly string[] MODE_LABELS = { "Not playing", "Emulated Wii Remote", "Real Wii Remote" };
-    CheckBox fullscreen, aspect43, interp, levels56, showLog, rumble, motion, texPacks, texDump, unlockAll;
+    static readonly string[] MODE_LABELS = { "Not playing", "Controller, keyboard or mouse", "Real Wii Remote" };
+    Toggle fullscreen, aspect43, interp, levels56, showLog, rumble, motion, texPacks, texDump, unlockAll;
     ComboBox scale;
 
     Launcher() {
         Text = "Mario Super Sluggers";
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }   // the baseball (launcher.ico, built into the .exe)
-        Font = new Font("Segoe UI", 9.5f);
-        ClientSize = new Size(760, 620);
-        MinimumSize = new Size(560, 420);
+        using (var g = CreateGraphics()) Ui.Scale = g.DpiX / 96f;
+        AutoScaleMode = AutoScaleMode.None;   // (the controls scale themselves: Ui.S)
+        Font = Ui.F(9.5f, false);
+        BackColor = Ui.Page;
+        var area = Screen.PrimaryScreen.WorkingArea;
+        ClientSize = new Size(Math.Min(Ui.S(1040), area.Width - Ui.S(40)), Math.Min(Ui.S(720), area.Height - Ui.S(60)));
+        MinimumSize = new Size(Ui.S(820), Ui.S(560));
         StartPosition = FormStartPosition.CenterScreen;
         Directory.CreateDirectory(data);
         LoadActions();
-        LoadPads();
         LoadControls();
         LoadOptions();
 
-        tabs = new TabControl { Dock = DockStyle.Fill };
-        tabs.TabPages.Add(ControlsPage());
-        tabs.TabPages.Add(GamePage());
-        tabs.TabPages.Add(ExtrasPage());
-        tabs.TabPages.Add(CheatsPage());
-        tabs.TabPages.Add(NetplayPage());
-        tabs.TabPages.Add(CreditsPage());
-
-        var play = new Button { Text = "Play", Font = new Font("Segoe UI", 12, FontStyle.Bold), Width = 160, Height = 44, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
+        content = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Page };
+        var side = new Panel { Dock = DockStyle.Left, Width = Ui.S(212), BackColor = Ui.Side };
+        AddPage(ControlsPage(), "Controllers");
+        AddPage(GamePage(), "Game");
+        AddPage(NetplayPage(), "Netplay");
+        AddPage(ExtrasPage(), "Extras");
+        AddPage(CheatsPage(), "Cheats");
+        AddPage(CreditsPage(), "Credits");
+        for (int i = nav.Count - 1; i >= 0; i--) { nav[i].TabIndex = i; side.Controls.Add(nav[i]); }   // (docked: the last one added is on top)
+        var name = new Panel { Dock = DockStyle.Top, Height = Ui.S(84), BackColor = Ui.Side };
+        name.Paint += (s, e) => {
+            using (var f = Ui.F(14, true)) TextRenderer.DrawText(e.Graphics, "Super Sluggers", f, new Rectangle(Ui.S(22), Ui.S(18), name.Width - Ui.S(24), Ui.S(30)), Color.White, Ui.One);
+            using (var f = Ui.F(9, false)) TextRenderer.DrawText(e.Graphics, "PC port", f, new Rectangle(Ui.S(23), Ui.S(46), name.Width - Ui.S(24), Ui.S(20)), Ui.SideText, Ui.One);
+        };
+        side.Controls.Add(name);
+        var play = new FlatBtn("Play", true) { Font = Ui.F(13, true), Height = Ui.S(48), Dock = DockStyle.Bottom };
         play.Click += (s, e) => Play(null);
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 60 };
-        play.Location = new Point(bottom.Width - play.Width - 12, 8);
-        bottom.Controls.Add(play);
-        bottom.Resize += (s, e) => play.Location = new Point(bottom.Width - play.Width - 12, 8);
-        Controls.Add(tabs);
-        Controls.Add(bottom);
+        var foot = new Panel { Dock = DockStyle.Bottom, Height = Ui.S(80), Padding = new Padding(Ui.S(16)), BackColor = Ui.Side };
+        foot.Controls.Add(play);
+        side.Controls.Add(foot);
+        Controls.Add(content);
+        if (NeedsRebuild()) Controls.Add(RebuildBar());
+        Controls.Add(side);
         AcceptButton = play;
+        Go(0);
+        FormClosed += (s, e) => StopWatch();
+        Shown += (s, e) => StartWatch();
+    }
+
+    void AddPage(PageView page, string label) {
+        int i = pages.Count;
+        page.Visible = false;
+        content.Controls.Add(page);
+        pages.Add(page);
+        var n = new NavItem(label);
+        n.Click += (s, e) => Go(i);
+        nav.Add(n);
+    }
+
+    void Go(int i) {
+        for (int k = 0; k < pages.Count; k++) { nav[k].On = k == i; if (k != i) pages[k].Visible = false; }
+        pages[i].Visible = true;
+        pages[i].BringToFront();
+    }
+
+    // is mss.exe older than the source it's built from? (updated files, but not built yet)
+    bool NeedsRebuild() {
+        if (Builder == null || !File.Exists(Game)) return false;
+        if (actions.Count == 0) return false;
+        bool auto = false;
+        foreach (var a in actions) auto |= a.Auto.Count > 0;
+        if (!auto) return true;   // a build from before the automatic layout
+        try {
+            var built = File.GetLastWriteTimeUtc(Game);
+            foreach (string f in Directory.GetFiles(Path.Combine(Path.GetDirectoryName(Builder), "runtime"))) if (File.GetLastWriteTimeUtc(f) > built) return true;
+        } catch (Exception) { }
+        return false;
+    }
+
+    Panel RebuildBar() {
+        var bar = new Panel { Dock = DockStyle.Top, Height = Ui.S(58), BackColor = Ui.Warn };
+        var b = new FlatBtn("Rebuild now", true) { Margin = new Padding(0) };
+        b.Click += (s, e) => Rebuild();
+        var t = new Txt("The game's files were updated, but this copy hasn't been rebuilt yet. New features only work after a rebuild (a few minutes).", 9.5f, false, Ui.WarnInk);
+        bar.Controls.AddRange(new Control[] { t, b });
+        bar.Resize += (s, e) => {
+            b.Location = new Point(bar.Width - b.Width - Ui.S(28), (bar.Height - b.Height) / 2);
+            int w = b.Left - Ui.S(48), h = t.Fit(w);
+            t.SetBounds(Ui.S(28), (bar.Height - h) / 2, w, h);
+        };
+        return bar;
+    }
+
+    // ---------------------------------------------------------------- controllers, live (mss.exe --watch-pads)
+
+    Process watch;
+    void StartWatch() {
+        if (watch != null || actions.Count == 0 || actions[0].Auto.Count == 0) return;   // (an older mss.exe doesn't know it)
+        try {
+            var psi = new ProcessStartInfo(Game, "--watch-pads") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            var pr = watch = Process.Start(psi);
+            pr.OutputDataReceived += (s, e) => {
+                if (e.Data == null || e.Data.Length < 2) return;
+                string[] f = e.Data.TrimEnd('\r').Split('\t');
+                try { BeginInvoke(new Action(() => { if (watch == pr) OnPad(f); })); } catch (InvalidOperationException) { }
+            };
+            pr.ErrorDataReceived += (s, e) => { };
+            pr.BeginOutputReadLine();
+            pr.BeginErrorReadLine();
+        } catch (Exception) { watch = null; }
+    }
+    void StopWatch() {
+        var pr = watch;
+        watch = null;
+        if (pr != null) try { if (!pr.HasExited) pr.Kill(); } catch (Exception) { }
+        foreach (string b in new List<string>(list.Pressed)) list.Lit(b, false);
+    }
+    void OnPad(string[] f) {
+        int slot;
+        if (f.Length < 2 || !int.TryParse(f[1], out slot)) return;
+        if (f[0] == "pad" && f.Length > 2) { pads[slot] = f[2]; ShowPlayer(); }
+        else if (f[0] == "gone") { pads.Remove(slot); ShowPlayer(); }
+        else if (f.Length > 2) {
+            string d = players[cur].Device;   // the shown player's controllers light up the list
+            if (f[0] == "up" || d == "auto" || d == "any" || d == "controller" + slot) list.Lit(f[2], f[0] == "down");
+        }
     }
 
     // ---------------------------------------------------------------- actions and bindings
@@ -436,24 +547,23 @@ class Launcher : Form {
         return r;
     }
 
-    // the controllers the game sees, in the order "Controller 1-4" mean (mss.exe --list-pads)
-    void LoadPads() {
-        try {
-            var psi = new ProcessStartInfo(Game, "--list-pads") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            using (var pr = Process.Start(psi)) {
-                foreach (string line in pr.StandardOutput.ReadToEnd().Split('\n')) {
-                    string[] f = line.TrimEnd('\r').Split('\t');
-                    if (f.Length >= 2) padNames.Add(f[1]);
-                }
-                pr.WaitForExit();
-            }
-        } catch (Exception) { }
-    }
-
     PlayerCfg NewPlayer(int i) {
-        var pc = new PlayerCfg { Mode = i == 0 ? "wiimote" : "off", Device = i == 0 ? "any" : "controller" + (i + 1) };
+        var pc = new PlayerCfg { Mode = "wiimote", Device = "auto" };
         foreach (var a in actions) pc.Binds[a.Id] = new List<string>(a.Defaults);
         return pc;
+    }
+
+    static bool IsPad(string b) { return b.StartsWith("pad:") || b.StartsWith("joy:"); }
+
+    // before the first change to the automatic layout: write it out as this player's own bindings, so the rest stays as it is
+    void OwnLayout(PlayerCfg pc) {
+        if (!IsAuto(pc)) return;
+        foreach (var a in actions) {
+            List<string> l;
+            if (!pc.Binds.TryGetValue(a.Id, out l)) pc.Binds[a.Id] = l = new List<string>();
+            foreach (string b in a.Auto) if (!l.Contains(b)) l.Add(b);
+        }
+        pc.Nunchuk = true;
     }
 
     List<string> Binds(ActionInfo a) {
@@ -468,7 +578,7 @@ class Launcher : Form {
         foreach (var a in actions) {
             List<string> l;
             if (!pc.Binds.TryGetValue(a.Id, out l)) continue;
-            foreach (string b in l) if (b.StartsWith("pad:") || b.StartsWith("joy:")) return false;
+            foreach (string b in l) if (IsPad(b)) return false;
         }
         return true;
     }
@@ -476,7 +586,7 @@ class Launcher : Form {
     void LoadControls() {
         for (int i = 0; i < 4; i++) players[i] = NewPlayer(i);
         if (!File.Exists(ControlsFile)) return;
-        int pl = 0;   // lines before any [Player n] section (older files) are player 1's
+        int pl = 0, version = 1;   // lines before any [Player n] section (older files) are player 1's
         foreach (string raw in File.ReadAllLines(ControlsFile)) {
             string line = raw.Trim();
             if (line.StartsWith("#") || line.Length == 0) continue;
@@ -488,10 +598,18 @@ class Launcher : Form {
             int eq = line.IndexOf('=');
             if (eq < 0) continue;
             string id = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+            if (id == "version") { int.TryParse(v, out version); continue; }
             if (id == "mode") { players[pl].Mode = v == "off" || v == "real" ? v : "wiimote"; continue; }   // (the removed "context" / "gamepad": an emulated remote)
             if (id == "device") { players[pl].Device = v; continue; }
             if (id == "nunchuk") { players[pl].Nunchuk = v != "0"; continue; }
             foreach (var a in actions) if (string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) players[pl].Binds[a.Id] = SplitBindings(v);
+        }
+        if (version >= 2) return;
+        // a file from before controllers were set up automatically: players nobody had set up become automatic
+        for (int i = 0; i < 4; i++) {
+            bool bound = false;
+            foreach (var l in players[i].Binds.Values) bound |= l.Count > 0;
+            if (!bound && (i == 0 ? players[i].Mode == "wiimote" && players[i].Device == "any" : players[i].Mode == "off")) players[i] = NewPlayer(i);
         }
     }
 
@@ -500,7 +618,8 @@ class Launcher : Form {
         sb.AppendLine("# Mario Super Sluggers controls (written by the launcher): action = bindings, separated by commas.");
         sb.AppendLine("# key:<SDL key name>, mouse:left/right/middle/x1/x2, pad:<a b x y back guide start ls rs lb rb up down left right");
         sb.AppendLine("#   lx+ lx- ly+ ly- rx+ rx- ry+ ry- lt rt>, joy:b<n> joy:a<n>+/- joy:h<n>up/down/left/right. Delete the file to start over.");
-        sb.AppendLine("# Each player: mode = off / wiimote (emulated) / real, device = any / keyboard / controller1-4 / wiimote1-4.");
+        sb.AppendLine("# Each player: mode = off / wiimote (emulated) / real, device = auto / any / keyboard / controller1-4 / wiimote1-4.");
+        sb.AppendLine("version = 2");
         for (int i = 0; i < 4; i++) {
             var pc = players[i];
             sb.AppendLine();
@@ -526,155 +645,233 @@ class Launcher : Form {
             for (int i = 1; i <= 4; i++) l.Add(new KeyValuePair<string, string>("wiimote" + i, "Wii Remote " + i + " (paired in Windows)"));
             return l;
         }
-        l.Add(new KeyValuePair<string, string>("any", "Any device (keyboard, mouse and every controller)"));
+        l.Add(new KeyValuePair<string, string>("auto", "Automatic (recommended)"));
+        l.Add(new KeyValuePair<string, string>("any", "Everything (keyboard, mouse, all controllers)"));
         l.Add(new KeyValuePair<string, string>("keyboard", "Keyboard and mouse"));
         for (int i = 1; i <= 4; i++)
-            l.Add(new KeyValuePair<string, string>("controller" + i, "Controller " + i + (i <= padNames.Count ? ": " + padNames[i - 1] : " (not connected)")));
+            l.Add(new KeyValuePair<string, string>("controller" + i, "Controller " + i + (pads.ContainsKey(i) ? ": " + pads[i] : " (not connected)")));
         return l;
+    }
+
+    // is a controller there for player i? The automatic players get the ones nobody picked, in order
+    string PadFor(int i, out bool here) {
+        here = false;
+        var pc = players[i];
+        string name;
+        int slot;
+        if (pc.Mode == "off") return "Not playing";
+        if (pc.Mode == "real") { here = true; return "Real Wii Remote"; }
+        if (pc.Device == "keyboard") { here = true; return "Keyboard and mouse"; }
+        if (pc.Device == "any") { here = true; return "Keyboard, mouse and every controller"; }
+        if (pc.Device.StartsWith("controller") && int.TryParse(pc.Device.Substring(10), out slot)) {
+            here = pads.TryGetValue(slot, out name);
+            return here ? name : "Controller " + slot + " isn't connected";
+        }
+        int nth = 0;
+        for (int k = 0; k < i; k++) if (players[k].Mode == "wiimote" && players[k].Device == "auto") nth++;
+        foreach (var kv in pads) {
+            bool taken = false;
+            foreach (var o in players) taken |= o.Mode == "wiimote" && (o.Device == "any" || o.Device == "controller" + kv.Key);
+            if (!taken && nth-- == 0) { here = true; return kv.Value; }
+        }
+        return i == 0 ? "Connect a controller to play" : "Joins when a controller connects";
     }
 
     void ShowPlayer() {
         filling = true;
         var pc = players[cur];
+        for (int i = 0; i < 4; i++) {
+            bool here;
+            cards[i].Status = PadFor(i, out here);
+            cards[i].Live = here;
+            cards[i].On = i == cur;
+            cards[i].Invalidate();
+        }
         int m = Array.IndexOf(MODES, pc.Mode);
         modeBox.SelectedIndex = m < 0 ? 1 : m;
         var devs = Devices(pc.Mode);
         deviceBox.Items.Clear();
         int sel = -1;
         for (int i = 0; i < devs.Count; i++) { deviceBox.Items.Add(devs[i].Value); if (devs[i].Key == pc.Device) sel = i; }
-        if (sel < 0) { sel = pc.Mode == "real" ? Math.Min(cur, 3) : (cur == 0 ? 0 : Math.Min(cur + 2, devs.Count - 1)); pc.Device = devs[sel].Key; }
+        if (sel < 0) { sel = pc.Mode == "real" ? cur : 0; pc.Device = devs[sel].Key; }
         deviceBox.SelectedIndex = sel;
         deviceBox.Enabled = pc.Mode != "off";
-        nunchukBox.Checked = pc.Nunchuk;
-        nunchukBox.Visible = pc.Mode == "wiimote";
+        bool auto = IsAuto(pc) && pc.Device != "keyboard";
+        nunchukBox.Checked = pc.Nunchuk || auto;
+        nunchukBox.Enabled = pc.Mode == "wiimote" && !auto;
+        listTitle.Text = "Player " + (cur + 1) + (pc.Mode != "wiimote" ? "" : auto ? ": automatic layout" : ": your own layout");
         modeHelp.Text =
-            pc.Mode == "wiimote" ? "Any controller works by itself: plug it in and play. To choose your own controls, bind them below; " +
-                                   "binding any controller input turns the automatic layout off for this player. " +
-                                   "In netplay, everybody plays with their settings for Player 1." :
+            pc.Mode == "wiimote" ? (auto ? "Ready to play. Change any input you like: the rest stays as it is." :
+                                           "\"Use automatic layout\" puts the controller back to the standard setup.") :
             pc.Mode == "real" ? "Pair the Wii Remote in Windows first: Settings > Bluetooth & devices > Add device > Bluetooth, then press the red sync button " +
                                 "under the battery cover (or 1 and 2) and pick Nintendo RVL-CNT-01. A sensor bar is needed for pointing." :
             "This player isn't playing.";
-        if (cur == 0 && pc.Mode != "wiimote") modeHelp.Text += " In netplay, everybody plays with their settings for Player 1.";
+        autoBtn.Enabled = !(auto && pc.Device == "auto");
         filling = false;
         FillList();
+        if (pages.Count > 0) pages[0].Arrange();
     }
 
-    TabPage ControlsPage() {
-        var page = new TabPage("Controls");
-        var top = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, Padding = new Padding(4, 6, 4, 0) };
-        playerBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 };
-        for (int i = 1; i <= 4; i++) playerBox.Items.Add("Player " + i);
-        modeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
-        modeBox.Items.AddRange(MODE_LABELS);
-        deviceBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
-        nunchukBox = new CheckBox { Text = "Nunchuk plugged in", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
-        modeHelp = new Label { AutoSize = true, MaximumSize = new Size(720, 0), Margin = new Padding(3, 6, 3, 6) };
-        top.Controls.Add(playerBox, 0, 0);
-        top.Controls.Add(modeBox, 1, 0);
-        top.Controls.Add(new Label { Text = "Device", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, 0, 1);
-        top.Controls.Add(deviceBox, 1, 1);
-        top.Controls.Add(nunchukBox, 2, 0);
-        top.Controls.Add(modeHelp, 0, 2);
-        top.SetColumnSpan(modeHelp, 4);
-        // input.c: DualShock 4 / DualSense / Switch Pro / Joy-Con motion as the Wii Remote's (swings, gyro pointer)
-        motion = new CheckBox { Text = "Controller motion", AutoSize = true, Checked = Opt("motion", "0") == "1", Margin = new Padding(3, 6, 3, 3) };
-        new ToolTip().SetToolTip(motion, "Swing and point with a DualShock 4, DualSense, Pro Controller or Joy-Con");
-        top.Controls.Add(motion, 2, 1);   // under "Nunchuk plugged in"
-        top.SetColumnSpan(motion, 2);
-        playerBox.SelectedIndexChanged += (s, e) => { cur = playerBox.SelectedIndex; ShowPlayer(); };
-        modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; ShowPlayer(); SaveControls(); };
-        deviceBox.SelectedIndexChanged += (s, e) => { if (filling || deviceBox.SelectedIndex < 0) return; players[cur].Device = Devices(players[cur].Mode)[deviceBox.SelectedIndex].Key; SaveControls(); };
-        nunchukBox.CheckedChanged += (s, e) => { if (filling) return; players[cur].Nunchuk = nunchukBox.Checked; SaveControls(); };
-        list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false };
-        list.Columns.Add("Action", 300);
-        list.Columns.Add("Bound to", 420);
-        list.DoubleClick += (s, e) => AddBinding();
-        list.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right && list.SelectedItems.Count > 0) ActionMenu().Show(list, e.Location); };
-        list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) ClearSelected(); };
+    // the Controllers page: the players and settings on top, the list takes the rest
+    class ControlsView : PageView {
+        public Control[] Cards;
+        public Control Options, Head, Help, List, Buttons;
+        public ControlsView() : base("Controllers", "Connect a controller and it's ready. In the game, players join in the order they first use their controller.") { AutoScroll = false; }
+        public override void Arrange() {
+            if (!IsHandleCreated || Buttons == null) return;
+            int m = Ui.S(28), w = ClientSize.Width - 2 * m, y = Ui.S(22), gap = Ui.S(10);
+            if (w < Ui.S(100)) return;
+            Body.SetBounds(m, y, w, Body.Fit(w));
+            y = Body.Bottom + Ui.S(14);
+            int cw = (w - 3 * gap) / 4;
+            for (int i = 0; i < 4; i++) Cards[i].SetBounds(m + i * (cw + gap), y, cw, Ui.S(80));
+            y += Ui.S(80) + Ui.S(14);
+            y += Ui.Place(Options, m, y, w) + Ui.S(10);
+            y += Ui.Place(Head, m, y, w);
+            y += Ui.Place(Help, m, y, w) + Ui.S(8);
+            int bh = Buttons.GetPreferredSize(new Size(w, 0)).Height;
+            Buttons.SetBounds(m, ClientSize.Height - bh - Ui.S(14), w, bh);
+            List.SetBounds(m, y, w, Math.Max(Ui.S(40), Buttons.Top - Ui.S(10) - y));
+        }
+    }
 
-        var help = new Label {
-            Dock = DockStyle.Top, Height = 44, Padding = new Padding(4),
-            Text = "Double-click an action to add a key, mouse button or controller input. Right-click to remove one."
+    static ComboBox Drop(int width) { return new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Ui.S(width), DropDownWidth = Ui.S(Math.Max(width, 300)), FlatStyle = FlatStyle.System, Font = Ui.F(9.5f, false) }; }
+    static FlowLayoutPanel Row(params Control[] cs) {
+        var f = new FlowLayoutPanel { BackColor = Color.Transparent, Margin = new Padding(0), WrapContents = true };
+        f.Controls.AddRange(cs);
+        return f;
+    }
+    static Label Tag(string text) { return new Label { Text = text, AutoSize = true, ForeColor = Ui.Muted, BackColor = Color.Transparent, Margin = new Padding(0, Ui.S(6), Ui.S(8), 0) }; }
+
+    PageView ControlsPage() {
+        var page = new ControlsView();
+        for (int i = 0; i < 4; i++) {
+            int n = i;
+            cards[i] = new PlayerCard(i + 1);
+            cards[i].Click += (s, e) => { cards[n].Focus(); cur = n; ShowPlayer(); };
+            page.Controls.Add(cards[i]);
+        }
+        modeBox = Drop(220);
+        modeBox.Items.AddRange(MODE_LABELS);
+        deviceBox = Drop(230);
+        nunchukBox = new Toggle(false) { AccessibleName = "Nunchuk" };
+        // input.c: DualShock 4 / DualSense / Switch Pro / Joy-Con motion as the Wii Remote's (swings, gyro pointer)
+        motion = new Toggle(Opt("motion", "0") == "1") { AccessibleName = "Motion controls" };
+        var tip = new ToolTip();
+        tip.SetToolTip(motion, "Swing and point by moving a DualShock 4, DualSense, Pro Controller or Joy-Con");
+        tip.SetToolTip(nunchukBox, "Play as a Wii Remote with a Nunchuk (always on with the automatic layout)");
+        foreach (Control c in new Control[] { modeBox, deviceBox }) c.Margin = new Padding(0, Ui.S(2), Ui.S(18), Ui.S(4));
+        foreach (Control c in new Control[] { nunchukBox, motion }) c.Margin = new Padding(0, Ui.S(3), Ui.S(18), Ui.S(4));
+        var opts = Row(Tag("Plays with"), modeBox, Tag("Device"), deviceBox, Tag("Nunchuk"), nunchukBox, Tag("Motion controls"), motion);
+        listTitle = new Txt("", 11, true, Ui.Ink);
+        modeHelp = new Txt("", 9.5f, false, Ui.Muted);
+        modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; if (players[cur].Mode == "wiimote") players[cur].Device = "auto"; ShowPlayer(); SaveControls(); };
+        deviceBox.SelectedIndexChanged += (s, e) => { if (filling || deviceBox.SelectedIndex < 0) return; players[cur].Device = Devices(players[cur].Mode)[deviceBox.SelectedIndex].Key; ShowPlayer(); SaveControls(); };
+        nunchukBox.CheckedChanged += (s, e) => { if (filling) return; players[cur].Nunchuk = nunchukBox.Checked; SaveControls(); };
+        list = new BindList { AccessibleName = "Inputs" };
+        list.DoubleClick += (s, e) => Capture(true);
+        list.MouseUp += (s, e) => {
+            if (e.Button != MouseButtons.Right) return;
+            int i = list.IndexFromPoint(e.Location);
+            if (i >= 0) list.SelectedIndex = i;
+            if (Selected != null) ActionMenu().Show(list, e.Location);
         };
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(2) };
-        var add = new Button { Text = "Add binding...", AutoSize = true };
-        add.Click += (s, e) => AddBinding();
-        var clear = new Button { Text = "Clear", AutoSize = true };
+        list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) ClearSelected(); };
+        var change = new FlatBtn("Change...", true);
+        change.Click += (s, e) => Capture(true);
+        var add = new FlatBtn("Add another...");
+        add.Click += (s, e) => Capture(false);
+        var clear = new FlatBtn("Remove");
         clear.Click += (s, e) => ClearSelected();
-        var reset = new Button { Text = "Clear all", AutoSize = true };
-        reset.Click += (s, e) => {
-            if (MessageBox.Show("Remove all of Player " + (cur + 1) + "'s bindings?", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-            foreach (var a in actions) players[cur].Binds[a.Id] = new List<string>(a.Defaults);
-            FillList();
+        autoBtn = new FlatBtn("Use automatic layout");
+        autoBtn.Click += (s, e) => {
+            if (!IsAuto(players[cur]) && MessageBox.Show(this, "Put Player " + (cur + 1) + "'s controller back to the automatic layout? Keyboard and mouse inputs stay.", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            var pc = players[cur];
+            pc.Mode = "wiimote"; pc.Device = "auto"; pc.Nunchuk = false;
+            foreach (var l in pc.Binds.Values) l.RemoveAll(IsPad);
+            ShowPlayer();
             SaveControls();
         };
-        buttons.Controls.AddRange(new Control[] { add, clear, reset });
-        page.Controls.Add(list);
-        page.Controls.Add(help);
-        page.Controls.Add(top);
-        page.Controls.Add(buttons);
-        playerBox.SelectedIndex = 0;
+        var buttons = Row(change, add, clear, autoBtn);
+        page.Controls.AddRange(new Control[] { opts, listTitle, modeHelp, list, buttons });
+        page.Cards = cards; page.Options = opts; page.Head = listTitle; page.Help = modeHelp; page.List = list; page.Buttons = buttons;
+        ShowPlayer();
         return page;
     }
 
+    // what the Wii's inputs do, in the words of somebody playing
+    static readonly Dictionary<string, string[]> PLAIN = new Dictionary<string, string[]> {
+        {"wm_a", new[] { "A", "OK in menus" }}, {"wm_b", new[] { "B", "back in menus" }}, {"wm_plus", new[] { "Pause", "Plus" }},
+        {"wm_minus", new[] { "Minus", null }}, {"wm_rotate", new[] { "Turn the D-pad sideways", null }},
+        {"wm_charge", new[] { "Pitch or swing", "hold to charge, let go" }}, {"wm_throw", new[] { "Quick swing, throw", "Pitch Down" }},
+        {"wm_shake", new[] { "Dash", "Shake" }}, {"wm_swing", new[] { "Side swing", "Swing motion" }}, {"wm_pitch_up", new[] { "Wind up only", "Pitch Up" }},
+        {"nc_up", new[] { "Move up", "Nunchuk stick" }}, {"nc_down", new[] { "Move down", "Nunchuk stick" }},
+        {"nc_left", new[] { "Move left", "Nunchuk stick" }}, {"nc_right", new[] { "Move right", "Nunchuk stick" }}};
+    static readonly string[][] GROUPS = { new[] { "Motion", "Swing, pitch and motion" }, new[] { "Nunchuk", "Movement (Nunchuk)" },
+                                          new[] { "Wiimote Buttons", "Buttons" }, new[] { "Pointer", "Pointer" } };
+
     void FillList() {
-        int sel = list.SelectedIndices.Count > 0 ? list.SelectedIndices[0] : -1;
+        int sel = list.SelectedIndex, top = list.TopIndex;
         list.BeginUpdate();
         list.Items.Clear();
-        list.Groups.Clear();
-        var groups = new Dictionary<string, ListViewGroup>();
-        string mode = players[cur].Mode;
         bool auto = IsAuto(players[cur]) && players[cur].Device != "keyboard";
-        foreach (var a in actions) {
-            if (mode == "off" || mode == "real") break;   /* nothing to bind */
-            ListViewGroup g;
-            if (!groups.TryGetValue(a.Group, out g)) { g = new ListViewGroup(a.Group); groups[a.Group] = g; list.Groups.Add(g); }
-            var pretty = new List<string>();
-            foreach (string b in Binds(a)) pretty.Add(Names.Pretty(b));
-            if (auto && a.Auto.Count > 0) {
-                var pads = new List<string>();
-                foreach (string b in a.Auto) pads.Add(Names.Pretty(b));
-                pretty.Add("Automatic: " + string.Join(" or ", pads));
+        if (players[cur].Mode == "wiimote")
+            foreach (var g in GROUPS) {
+                bool head = false;
+                foreach (var a in actions) {
+                    if (a.Group != g[0]) continue;
+                    if (!head) { list.Items.Add(new BindRow { Heading = g[1] }); head = true; }
+                    string[] plain;
+                    if (!PLAIN.TryGetValue(a.Id, out plain)) plain = new[] { a.Label, null };
+                    var row = new BindRow { Name = plain[0], Note = plain[1], Action = a };
+                    if (auto) row.Keys.AddRange(a.Auto);
+                    foreach (string b in Binds(a)) if (!row.Keys.Contains(b)) row.Keys.Add(b);
+                    foreach (string b in row.Keys) row.Chips.Add(Names.Short(b));
+                    list.Items.Add(row);
+                }
             }
-            var item = new ListViewItem(new[] { a.Label, pretty.Count > 0 ? string.Join(", ", pretty) : "(not bound)" }, g) { Tag = a };
-            list.Items.Add(item);
-        }
         list.EndUpdate();
-        if (sel >= 0 && sel < list.Items.Count) { list.Items[sel].Selected = true; list.Items[sel].EnsureVisible(); }
+        if (sel >= 0 && sel < list.Items.Count) { list.SelectedIndex = sel; list.TopIndex = top; }
     }
 
-    ActionInfo Selected { get { return list.SelectedItems.Count > 0 ? (ActionInfo)list.SelectedItems[0].Tag : null; } }
+    ActionInfo Selected { get { return list.SelectedItem != null ? ((BindRow)list.SelectedItem).Action : null; } }
 
-    void AddBinding() {
+    // asks for an input for the selected action. replace: instead of what it has of that kind (controller, or keyboard and mouse)
+    void Capture(bool replace) {
         var a = Selected;
-        if (a == null) return;
-        using (var d = new CaptureDialog(a.Group + ": " + a.Label, Game)) {
-            if (d.ShowDialog(this) != DialogResult.OK || d.Result == null) return;
-            if (!Binds(a).Contains(d.Result)) Binds(a).Add(d.Result);
-        }
-        FillList();
+        if (a == null) { modeHelp.Text = "Pick an input in the list first."; return; }
+        string got = null;
+        StopWatch();
+        using (var d = new CaptureDialog(((BindRow)list.SelectedItem).Name, Game)) if (d.ShowDialog(this) == DialogResult.OK) got = d.Result;
+        StartWatch();
+        if (got == null) return;
+        if (IsPad(got)) OwnLayout(players[cur]);
+        if (replace) Binds(a).RemoveAll(b => IsPad(b) == IsPad(got));
+        if (!Binds(a).Contains(got)) Binds(a).Add(got);
+        ShowPlayer();
         SaveControls();
     }
 
     void ClearSelected() {
         var a = Selected;
         if (a == null) return;
+        if (a.Auto.Count > 0) OwnLayout(players[cur]);
         Binds(a).Clear();
-        FillList();
+        ShowPlayer();
         SaveControls();
     }
 
     ContextMenuStrip ActionMenu() {
-        var a = Selected;
+        var row = (BindRow)list.SelectedItem;
+        var a = row.Action;
         var m = new ContextMenuStrip();
-        m.Items.Add("Add binding...", null, (s, e) => AddBinding());
-        if (Binds(a).Count > 0) m.Items.Add(new ToolStripSeparator());
-        foreach (string b in Binds(a).ToArray()) {
+        m.Items.Add("Change...", null, (s, e) => Capture(true));
+        m.Items.Add("Add another...", null, (s, e) => Capture(false));
+        if (row.Keys.Count > 0) m.Items.Add(new ToolStripSeparator());
+        foreach (string b in row.Keys) {
             string bb = b;
-            m.Items.Add("Remove " + Names.Pretty(b), null, (s, e) => { Binds(a).Remove(bb); FillList(); SaveControls(); });
+            m.Items.Add("Remove " + Names.Pretty(b), null, (s, e) => { if (IsPad(bb)) OwnLayout(players[cur]); Binds(a).Remove(bb); ShowPlayer(); SaveControls(); });
         }
-        m.Items.Add(new ToolStripSeparator());
-        m.Items.Add("Clear", null, (s, e) => ClearSelected());
         return m;
     }
 
@@ -706,55 +903,60 @@ class Launcher : Form {
         File.WriteAllText(OptionsFile, sb.ToString());
     }
 
-    TabPage GamePage() {
-        var page = new TabPage("Game");
-        var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12), WrapContents = false, AutoScroll = true };
-        fullscreen = new CheckBox { Text = "Fullscreen (the whole monitor, at its own resolution)", AutoSize = true, Checked = Opt("fullscreen", "0") == "1" };
-        aspect43 = new CheckBox { Text = "4:3 instead of widescreen", AutoSize = true, Checked = Opt("aspect43", "0") == "1" };
-        var sl = new Label { Text = "Internal resolution", AutoSize = true, Margin = new Padding(3, 12, 3, 0) };
-        scale = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+    PageView GamePage() {
+        var page = new PageView("Game", "Picture, feedback and your files.");
+        fullscreen = new Toggle(Opt("fullscreen", "0") == "1");
+        aspect43 = new Toggle(Opt("aspect43", "0") == "1");
+        scale = Drop(240);
         scale.Items.Add("Automatic (matches the window)");
         for (int i = 1; i <= 6; i++) scale.Items.Add(i + "x (" + (528 * i) + " lines)");
-        string sc = Opt("scale", "auto");
         int si;
-        scale.SelectedIndex = int.TryParse(sc, out si) && si >= 1 && si <= 6 ? si : 0;
+        scale.SelectedIndex = int.TryParse(Opt("scale", "auto"), out si) && si >= 1 && si <= 6 ? si : 0;
         // frame interpolation (gfx.c): an in-between frame from each pair of the game's 60, for 120 Hz screens
-        interp = new CheckBox { Text = "120 FPS Interpolation (Experimental)", AutoSize = true, Checked = Opt("interp", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
-        rumble = new CheckBox { Text = "Controller rumble", AutoSize = true, Checked = Opt("rumble", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
-        showLog = new CheckBox { Text = "Show the log window (for troubleshooting)", AutoSize = true, Checked = Opt("showlog", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
-        var folders = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 16, 0, 0) };
-        var saves = new Button { Text = "Open saves folder", AutoSize = true };
+        interp = new Toggle(Opt("interp", "0") == "1");
+        rumble = new Toggle(Opt("rumble", "1") == "1");
+        showLog = new Toggle(Opt("showlog", "0") == "1");
+        var saves = new FlatBtn("Saves");
         saves.Click += (s, e) => OpenFolder(Path.Combine(data, "nand"));
-        var mods = new Button { Text = "Open mods folder", AutoSize = true };
+        var mods = new FlatBtn("Mods");
         mods.Click += (s, e) => OpenFolder(Path.Combine(data, "mods"));
-        var log = new Button { Text = "Open last log", AutoSize = true };
+        var log = new FlatBtn("Last log");
         log.Click += (s, e) => { string f = Path.Combine(data, "mss.log"); if (File.Exists(f)) Process.Start("notepad.exe", "\"" + f + "\""); };
-        var picture = new Button { Text = "Save file picture...", AutoSize = true };
+        var picture = new FlatBtn("Save file picture...");
         picture.Click += (s, e) => { using (var d = new PictureDialog(data)) d.ShowDialog(this); };
-        folders.Controls.AddRange(new Control[] { saves, picture, mods, log });
-        p.Controls.AddRange(new Control[] { fullscreen, aspect43, sl, scale, interp, rumble, showLog, folders });
-        page.Controls.Add(p);
+        page.Body.Add(
+            new CardBox("Picture").Add(
+                new Setting("Fullscreen", "Alt+Enter or F11 switches while playing", fullscreen),
+                new Setting("4:3 picture", "Instead of widescreen", aspect43),
+                new Setting("Internal resolution", "Higher is sharper and needs a faster graphics card", scale),
+                new Setting("120 FPS interpolation", "Experimental, for 120 Hz screens. Not used in netplay", interp)),
+            new CardBox("Feedback").Add(
+                new Setting("Controller rumble", null, rumble),
+                new Setting("Show the log window", "For troubleshooting", showLog)),
+            new CardBox("Your files").Add(Row(saves, picture, mods, log)));
         return page;
     }
 
     // ---------------------------------------------------------------- extras
 
-    TabPage ExtrasPage() {
-        var page = new TabPage("Extras");
-        var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12), WrapContents = false, AutoScroll = true };
+    PageView ExtrasPage() {
+        var page = new PageView("Extras", "Unlocks, tougher opponents and texture packs.");
         // CPU levels 5 and 6 from Slugout (tools/setup.py --slugout compiles them in; build\slugout has their game)
         bool have56 = File.Exists(Path.Combine(dir, "slugout", "main.dol"));
-        levels56 = new CheckBox { Text = "CPU Levels 5 && 6 (from Slugout)", AutoSize = true,
-                                  Checked = have56 && Opt("levels56", "0") == "1", Enabled = have56 };
-        if (!have56) levels56.Text += " - not in this build";
-        texPacks = new CheckBox { Text = "Use texture packs (from the textures folder)", AutoSize = true, Checked = Opt("texpacks", "1") == "1", Margin = new Padding(3, 12, 3, 3) };
-        texDump = new CheckBox { Text = "Dump the game's textures (for making packs)", AutoSize = true, Checked = Opt("texdump", "0") == "1" };
-        unlockAll = new CheckBox { Text = "Unlock everything (all characters, star players, stadiums, night games; all three files): uses its own save, yours stays as it is",
-                                   AutoSize = true, Checked = Opt("unlockall", "0") == "1", Margin = new Padding(3, 12, 3, 3) };
-        var textures = new Button { Text = "Open textures folder", AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
+        levels56 = new Toggle(have56 && Opt("levels56", "0") == "1") { Enabled = have56 };
+        texPacks = new Toggle(Opt("texpacks", "1") == "1");
+        texDump = new Toggle(Opt("texdump", "0") == "1");
+        unlockAll = new Toggle(Opt("unlockall", "0") == "1");
+        var textures = new FlatBtn("Open textures folder");
         textures.Click += (s, e) => OpenFolder(Path.Combine(data, "textures"));
-        p.Controls.AddRange(new Control[] { levels56, unlockAll, texPacks, texDump, textures });
-        page.Controls.Add(p);
+        page.Body.Add(
+            new CardBox("Gameplay").Add(
+                new Setting("Unlock everything", "All characters, star players, stadiums and night games. Uses its own save: yours stays as it is", unlockAll),
+                new Setting("CPU levels 5 and 6", have56 ? "From Slugout" : "From Slugout. Not in this build", levels56)),
+            new CardBox("Textures").Add(
+                new Setting("Use texture packs", "From the textures folder", texPacks),
+                new Setting("Dump the game's textures", "For making packs", texDump),
+                Row(textures)));
         return page;
     }
 
@@ -762,61 +964,49 @@ class Launcher : Form {
 
     TextBox hostPort, joinAddr;
     ComboBox netPlayers, netDelay;
-    Label netStatus;
-    Button netCancel;
+    Txt netStatus;
+    FlatBtn netCancel;
     Process waiting;   // a netplay session still being set up
     bool closeHooked;
 
-    TabPage NetplayPage() {
-        var page = new TabPage("Netplay");
-        var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12), WrapContents = false, AutoScroll = true };
-        var intro = new Label { AutoSize = true, MaximumSize = new Size(700, 0), Text =
-            "Play with friends over the internet or a local network (experimental). Everybody needs this same version of " +
-            "the port and the USA disc. The host's save data is used for the session (unlocked characters and stadiums); " +
-            "nobody's own save changes." };
-        var hostBox = new GroupBox { Text = "Host a game", AutoSize = true, Padding = new Padding(10), Margin = new Padding(3, 12, 3, 3) };
-        var hf = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Fill, WrapContents = false };
-        var hr = new FlowLayoutPanel { AutoSize = true };
-        hostPort = new TextBox { Text = Opt("netport", "7700"), Width = 70 };
-        netPlayers = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+    PageView NetplayPage() {
+        var page = new PageView("Netplay", "Play with friends online or on your network (experimental). Everyone needs this same version and the USA disc.");
+        hostPort = new TextBox { Text = Opt("netport", "7700"), Width = Ui.S(70), BorderStyle = BorderStyle.FixedSingle, Font = Ui.F(10.5f, false), Margin = new Padding(0, Ui.S(4), Ui.S(14), 0), AccessibleName = "UDP port" };
+        netPlayers = Drop(110);
+        netPlayers.Margin = new Padding(0, Ui.S(4), Ui.S(14), 0);
         netPlayers.Items.AddRange(new object[] { "2 players", "3 players", "4 players" });
         int np;
         netPlayers.SelectedIndex = int.TryParse(Opt("netplayers", "2"), out np) && np >= 2 && np <= 4 ? np - 2 : 0;
-        var host = new Button { Text = "Host", AutoSize = true };
+        var host = new FlatBtn("Host", true);
         host.Click += (s, e) => StartNet(true);
-        hr.Controls.AddRange(new Control[] { new Label { Text = "UDP port", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, hostPort, netPlayers, host });
-        var addrs = new Label { AutoSize = true, MaximumSize = new Size(680, 0), Text =
-            "Tell the others your address and the port: " + LocalAddresses() + " on your network. Over the internet they need " +
-            "your public address (search \"what is my IP\") and your router must forward the UDP port to this PC; or use a " +
-            "virtual LAN such as Tailscale or ZeroTier." };
-        hf.Controls.AddRange(new Control[] { hr, addrs });
-        hostBox.Controls.Add(hf);
-        var joinBox = new GroupBox { Text = "Join a game", AutoSize = true, Padding = new Padding(10), Margin = new Padding(3, 12, 3, 3) };
-        var jr = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
-        joinAddr = new TextBox { Text = Opt("netjoin", ""), Width = 240 };
-        var join = new Button { Text = "Join", AutoSize = true };
+        joinAddr = new TextBox { Text = Opt("netjoin", ""), Width = Ui.S(240), BorderStyle = BorderStyle.FixedSingle, Font = Ui.F(10.5f, false), Margin = new Padding(0, Ui.S(4), Ui.S(14), 0), AccessibleName = "Host address and port" };
+        var join = new FlatBtn("Join", true);
         join.Click += (s, e) => StartNet(false);
-        jr.Controls.AddRange(new Control[] { new Label { Text = "Host address:port", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, joinAddr, join });
-        joinBox.Controls.Add(jr);
-        var dr = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 12, 0, 0) };
-        netDelay = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 260 };
+        netDelay = Drop(240);
         netDelay.Items.Add("Automatic (from the connection)");
         for (int i = 1; i <= 8; i++) netDelay.Items.Add(i + " frame" + (i > 1 ? "s" : "") + " (" + Math.Round(i * 16.683) + " ms)");
         int nd;
         netDelay.SelectedIndex = int.TryParse(Opt("netdelay", "0"), out nd) && nd >= 0 && nd <= 8 ? nd : 0;
-        dr.Controls.AddRange(new Control[] { new Label { Text = "Input delay (the host's setting is used)", AutoSize = true, Margin = new Padding(3, 7, 3, 3) }, netDelay });
-        netStatus = new Label { AutoSize = true, MaximumSize = new Size(700, 0), Margin = new Padding(3, 16, 3, 3), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
-        netCancel = new Button { Text = "Cancel", AutoSize = true, Visible = false };
+        netStatus = new Txt("", 10, true, Ui.Ink);
+        netCancel = new FlatBtn("Cancel");
         netCancel.Click += (s, e) => { try { if (waiting != null && !waiting.HasExited) waiting.Kill(); } catch (Exception) { } };
+        Ui.Show(netCancel, false);
         // frame interpolation can't smooth netplay (the game runs in its deterministic mode there) and would
         // only cost time on the game's thread, so it is left off for netplay games
-        var interpWarn = new Label { AutoSize = true, MaximumSize = new Size(700, 0), Margin = new Padding(3, 12, 3, 3), ForeColor = Color.DarkOrange,
-                                     Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-                                     Text = "120 FPS Interpolation is on (Game tab). It doesn't work in netplay, so netplay games run without it.",
-                                     Visible = interp.Checked };
-        interp.CheckedChanged += (s, e) => interpWarn.Visible = interp.Checked;
-        p.Controls.AddRange(new Control[] { intro, interpWarn, hostBox, joinBox, dr, netStatus, netCancel });
-        page.Controls.Add(p);
+        var interpWarn = new Txt("120 FPS interpolation is on (Game). It doesn't work in netplay, so netplay games run without it.", 9.5f, false, Ui.WarnInk);
+        Ui.Show(interpWarn, interp.Checked);
+        interp.CheckedChanged += (s, e) => Ui.Show(interpWarn, interp.Checked);
+        page.Body.Add(
+            netStatus, netCancel, interpWarn,
+            new CardBox("Host a game").Add(
+                Row(Tag("UDP port"), hostPort, netPlayers, host),
+                new Txt("Tell the others your address and the port: " + LocalAddresses() + " on your network. Over the internet they need " +
+                        "your public address (search \"what is my IP\") and your router must forward the UDP port to this PC, or use a " +
+                        "virtual LAN such as Tailscale or ZeroTier.")),
+            new CardBox("Join a game").Add(Row(Tag("Host address:port"), joinAddr, join)),
+            new CardBox("Session").Add(
+                new Setting("Input delay", "The host's setting is used", netDelay),
+                new Txt("Everyone plays with their own Player 1 controls. The host's save is used for the session (unlocked characters and stadiums); nobody's own save changes.")));
         return page;
     }
 
@@ -931,7 +1121,7 @@ class Launcher : Form {
     const string WHY_REBUILD =
         "changes the game's instructions, not only its data (or inserts instructions of its own, C2 lines). This port runs " +
         "the game recompiled ahead of time, so new instructions in memory don't change what runs by themselves: the build " +
-        "compiles them into a separate copy of the game, which \"Play with codes\" on this tab starts. Your normal game " +
+        "compiles them into a separate copy of the game, which \"Play with codes\" on this page starts. Your normal game " +
         "(the Play button) stays as it is. It does that for every code in your list (only the parts that change are " +
         "recompiled, a few minutes), and after that the code switches on and off here like any other.";
 
@@ -957,7 +1147,7 @@ class Launcher : Form {
             return true;
         }
         if (!AskRebuild(why + "\r\n\r\nRebuild now? The launcher closes while it builds; start it again when the build is done. " +
-                        "Later: \"Rebuild with codes\" on this tab does it whenever you like.")) return true;
+                        "Later: \"Rebuild with codes\" on this page does it whenever you like.")) return true;
         return Rebuild();
     }
 
@@ -965,12 +1155,12 @@ class Launcher : Form {
     bool AskRebuild(string text) {
         using (var f = new Form { Text = Text, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
                                   MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font, AutoSize = true,
-                                  AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12) }) {
+                                  AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Ui.Card, Padding = new Padding(Ui.S(14)) }) {
             var t = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Fill };
-            t.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(460, 0), Margin = new Padding(3, 3, 3, 12) });
+            t.Controls.Add(new Label { Text = text, AutoSize = true, MaximumSize = new Size(Ui.S(460), 0), Margin = new Padding(3, 3, 3, 12) });
             var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill };
-            var later = new Button { Text = "Later", AutoSize = true, DialogResult = DialogResult.Cancel };
-            var now = new Button { Text = "Rebuild now", AutoSize = true, DialogResult = DialogResult.OK };
+            var later = new FlatBtn("Later") { DialogResult = DialogResult.Cancel };
+            var now = new FlatBtn("Rebuild now", true) { DialogResult = DialogResult.OK };
             row.Controls.AddRange(new Control[] { later, now });
             t.Controls.Add(row);
             f.Controls.Add(t);
@@ -1002,43 +1192,56 @@ class Launcher : Form {
 
     // ---------------------------------------------------------------- credits
 
-    TabPage CreditsPage() {
-        var page = new TabPage("Credits");
-        var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12), WrapContents = false, AutoScroll = true };
+    PageView CreditsPage() {
+        var page = new PageView("Credits", null);
         Action<string, string, string> credit = (who, what, url) => {
-            p.Controls.Add(new Label { Text = who, AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold), Margin = new Padding(3, 12, 3, 0) });
-            p.Controls.Add(new Label { Text = what, AutoSize = true, MaximumSize = new Size(700, 0) });
+            var card = new CardBox(who);
+            card.Gap = Ui.S(6);
+            card.Add(new Txt(what));
             if (url != null) {
-                var link = new LinkLabel { Text = url, AutoSize = true };
+                var link = new LinkLabel { Text = url, AutoSize = true, LinkColor = Ui.Accent, BackColor = Color.Transparent };
                 link.LinkClicked += (s, e) => { try { Process.Start(url); } catch (Exception) { } };
-                p.Controls.Add(link);
+                card.Add(link);
             }
+            page.Body.Add(card);
         };
-        credit("PotatoCannon11", "The original recompilation of Mario Super Sluggers (for Linux) that this port is built on.",
+        credit("PotatoCannon11", "The original recompilation (for Linux) that this port is built on.",
                "https://github.com/PotatoCannon11/mss-recomp");
+        credit("Cobalt246", "The Windows port: the launcher, controls, netplay, codes and texture packs this version is forked from.",
+               "https://github.com/Cobalt246/mss-recomp-windows");
         credit("Rakki and the Slugout team", "The CPU level 5 and 6 code (Superstar and Legend levels), from Slugout, used with permission.", null);
         credit("quatric (Super-Sluggers-Patch)", "The emulated Wii Remote's motions (swing, shake, pitch up and down) are their recordings of a real Wii Remote (MIT License).",
                "https://github.com/Wii-Patches/Super-Sluggers-Patch");
-        page.Controls.Add(p);
         return page;
     }
 
-    TabPage CheatsPage() {
+    // the Cheats page: its list takes the height that's left
+    class CheatsView : PageView {
+        public Control List, Buttons;
+        public CheatsView() : base("Cheats", "Gecko codes, as for Dolphin or a Wii. Tick the ones to use. Codes that change the game's instructions work after \"Rebuild with codes\" " +
+                                             "(you're asked when you add one). C0, C4 and F2 codes can't work.") { AutoScroll = false; }
+        public override void Arrange() {
+            if (!IsHandleCreated || Buttons == null) return;
+            int m = Ui.S(28), w = ClientSize.Width - 2 * m;
+            if (w < Ui.S(100)) return;
+            Body.SetBounds(m, Ui.S(22), w, Body.Fit(w));
+            int bh = Buttons.GetPreferredSize(new Size(w, 0)).Height, y = Body.Bottom + Ui.S(14);
+            Buttons.SetBounds(m, ClientSize.Height - bh - Ui.S(14), w, bh);
+            List.SetBounds(m, y, w, Math.Max(Ui.S(40), Buttons.Top - Ui.S(10) - y));
+        }
+    }
+
+    PageView CheatsPage() {
         LoadCheats();
-        var page = new TabPage("Cheats");
-        var intro = new Label { Dock = DockStyle.Top, Height = 64, Padding = new Padding(8, 8, 8, 0), Text =
-            "Gecko codes, as for Dolphin or a Wii: tick the ones to use. Codes that change the game's instructions or insert their " +
-            "own (C2 lines) work after \"Rebuild with codes\" (you're asked when you add one); C0 / C4 / F2 codes can't work. Saved in " +
-            "gecko.ini (Dolphin's format: you can paste a [Gecko] section from Dolphin's game settings into it)." };
-        cheatList = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, IntegralHeight = false };
+        var page = new CheatsView();
+        cheatList = new CheckedListBox { CheckOnClick = true, IntegralHeight = false, BorderStyle = BorderStyle.None, BackColor = Ui.Card, Font = Ui.F(10, false), AccessibleName = "Codes" };
         RefreshCheats();
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(4) };
-        var add = new Button { Text = "Add code...", AutoSize = true };
+        var add = new FlatBtn("Add code...");
         add.Click += (s, e) => {
             var c = CheatDialog(null);
             if (c != null) { SaveCheats(); cheats.Add(c); c.On = true; RefreshCheats(); SaveCheats(); ExplainCode(c.Name); }
         };
-        var edit = new Button { Text = "Edit...", AutoSize = true };
+        var edit = new FlatBtn("Edit...");
         edit.Click += (s, e) => {
             int i = cheatList.SelectedIndex;
             if (i < 0) return;
@@ -1046,7 +1249,7 @@ class Launcher : Form {
             var c = CheatDialog(cheats[i]);
             if (c != null) { c.On = cheats[i].On; cheats[i] = c; RefreshCheats(); SaveCheats(); }
         };
-        var remove = new Button { Text = "Remove", AutoSize = true };
+        var remove = new FlatBtn("Remove");
         remove.Click += (s, e) => {
             int i = cheatList.SelectedIndex;
             if (i < 0) return;
@@ -1056,32 +1259,31 @@ class Launcher : Form {
             SaveCheats();
         };
         cheatList.DoubleClick += (s, e) => edit.PerformClick();
-        var playCodes = new Button { Text = "Play with codes", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(24, 3, 3, 3) };
+        var playCodes = new FlatBtn("Play with codes", true);
         playCodes.Click += (s, e) => PlayWithCodes();
         new ToolTip().SetToolTip(playCodes, "Starts the game with your codes, including the ones that change its instructions " +
-                                            "(the separate codes build). The Play button below starts your normal game.");
-        var rebuild = new Button { Text = "Rebuild with codes", AutoSize = true };
+                                            "(the separate codes build). The Play button on the left starts your normal game.");
+        var rebuild = new FlatBtn("Rebuild with codes");
         rebuild.Click += (s, e) => Rebuild();
         new ToolTip().SetToolTip(rebuild, "Compiles the codes in your list that change the game's instructions (or insert their own) " +
                                           "into the codes build. The launcher closes while it builds; start it again when it's done.");
-        buttons.Controls.AddRange(new Control[] { add, edit, remove, playCodes, rebuild });
-        page.Controls.Add(cheatList);
-        page.Controls.Add(buttons);
-        page.Controls.Add(intro);
+        var buttons = Row(add, edit, remove, playCodes, rebuild);
+        page.Controls.AddRange(new Control[] { cheatList, buttons });
+        page.List = cheatList; page.Buttons = buttons;
         return page;
     }
 
     // a code's name and lines; null if cancelled or not a code
     Cheat CheatDialog(Cheat old) {
-        var f = new Form { Text = old == null ? "Add Gecko code" : "Edit Gecko code", ClientSize = new Size(460, 380), StartPosition = FormStartPosition.CenterParent,
-                           FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, Font = Font };
-        var nl = new Label { Text = "Name", Location = new Point(10, 12), AutoSize = true };
-        var name = new TextBox { Location = new Point(10, 32), Width = 440, Text = old != null ? old.Name : "" };
-        var cl = new Label { Text = "Code (lines of two 8-digit hex numbers, like 04123456 00000001)", Location = new Point(10, 64), AutoSize = true };
-        var code = new TextBox { Location = new Point(10, 84), Width = 440, Height = 240, Multiline = true, ScrollBars = ScrollBars.Vertical,
+        var f = new Form { Text = old == null ? "Add Gecko code" : "Edit Gecko code", ClientSize = new Size(Ui.S(460), Ui.S(380)), StartPosition = FormStartPosition.CenterParent,
+                           FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, Font = Font, BackColor = Ui.Card };
+        var nl = new Label { Text = "Name", Location = new Point(Ui.S(10), Ui.S(12)), AutoSize = true };
+        var name = new TextBox { Location = new Point(Ui.S(10), Ui.S(32)), Width = Ui.S(440), Text = old != null ? old.Name : "" };
+        var cl = new Label { Text = "Code (lines of two 8-digit hex numbers, like 04123456 00000001)", Location = new Point(Ui.S(10), Ui.S(64)), AutoSize = true };
+        var code = new TextBox { Location = new Point(Ui.S(10), Ui.S(84)), Width = Ui.S(440), Height = Ui.S(240), Multiline = true, ScrollBars = ScrollBars.Vertical,
                                  Font = new Font("Consolas", 10), Text = old != null ? string.Join("\r\n", old.Lines.ToArray()) : "" };
-        var ok = new Button { Text = "OK", Location = new Point(290, 340), Width = 75, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "Cancel", Location = new Point(375, 340), Width = 75, DialogResult = DialogResult.Cancel };
+        var ok = new FlatBtn("OK", true) { Location = new Point(Ui.S(286), Ui.S(336)), Width = Ui.S(80), DialogResult = DialogResult.OK };
+        var cancel = new FlatBtn("Cancel") { Location = new Point(Ui.S(370), Ui.S(336)), Width = Ui.S(80), DialogResult = DialogResult.Cancel };
         f.Controls.AddRange(new Control[] { nl, name, cl, code, ok, cancel });
         f.AcceptButton = ok;
         f.CancelButton = cancel;
@@ -1113,23 +1315,20 @@ class Launcher : Form {
             if (players[i].Mode != "wiimote") continue;
             bool any = false;
             foreach (var a in actions) { List<string> l; if (players[i].Binds.TryGetValue(a.Id, out l) && l.Count > 0) any = true; }
-            // the automatic layout needs no binds, only a controller (looked for again: it may have been plugged in since)
-            if (!any && IsAuto(players[i]) && players[i].Device != "keyboard") {
-                padNames.Clear();
-                LoadPads();
-                if (players[i].Device == "any" ? padNames.Count > 0 : padNames.Count >= players[i].Device[players[i].Device.Length - 1] - '0') continue;
-            }
+            bool here;   // the automatic layout needs no binds, only a controller
+            PadFor(i, out here);
+            if (!any && IsAuto(players[i]) && (here && players[i].Device != "keyboard" && (players[i].Device != "any" || pads.Count > 0) || players[i].Device == "auto" && i > 0)) continue;
             if (!any) unbound.Add(i);
         }
         if (unbound.Count == 0) return true;
         var who = new List<string>();
         foreach (int i in unbound) who.Add("Player " + (i + 1));
-        string msg = string.Join(" and ", who) + (unbound.Count > 1 ? " are" : " is") + " set to Emulated Wii Remote but " +
-                     (unbound.Count > 1 ? "have" : "has") + " no inputs bound and no controller is connected, so " + (unbound.Count > 1 ? "they" : "that player") +
-                     " won't be able to do anything in the game until a controller is connected (it can be plugged in while playing).\r\n\r\nPlay anyway?";
+        string msg = "No controller is connected for " + string.Join(" and ", who) + ", and no keyboard inputs are set.\r\n\r\n" +
+                     "You can connect a controller while the game is running. Play anyway?";
         if (MessageBox.Show(msg, Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes) return true;
-        tabs.SelectedIndex = 0;
-        playerBox.SelectedIndex = unbound[0];
+        cur = unbound[0];
+        ShowPlayer();
+        Go(0);
         return false;
     }
 
@@ -1154,7 +1353,14 @@ class Launcher : Form {
             MessageBox.Show("The game files aren't there yet (build\\disc). Run build-windows.bat with your disc image first.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
+        if (NeedsRebuild() && Path.GetFullPath(exe ?? Game) == Path.GetFullPath(Game)) {   // (friends must have the same build in netplay)
+            var a = MessageBox.Show(this, "The game's files were updated, but this copy hasn't been rebuilt yet, so the changes aren't in it.\r\n\r\nRebuild now? (No: play the old copy.)",
+                                    Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information);
+            if (a == DialogResult.Yes) { Rebuild(); return; }
+            if (a == DialogResult.Cancel) return;
+        }
         if (net == null && !CheckBinds()) return;   /* (netplay checks in StartNet) */
+        StopWatch();   // the game has the controllers now
         SaveControls();
         SaveOptions();
         SaveCheats();
@@ -1176,8 +1382,8 @@ class Launcher : Form {
             psi.RedirectStandardError = true;
         }
         Process game;
-        try { game = Process.Start(psi); } catch (Exception ex) { MessageBox.Show("Couldn't start the game:\r\n" + ex.Message, Text); return; }
-        if (net != null) { waiting = game; netCancel.Visible = true; }
+        try { game = Process.Start(psi); } catch (Exception ex) { MessageBox.Show("Couldn't start the game:\r\n" + ex.Message, Text); StartWatch(); return; }
+        if (net != null) { waiting = game; Ui.Show(netCancel, true); }
         if (net != null && !closeHooked) {
             closeHooked = true;
             FormClosing += (s, e) => { try { if (waiting != null && !waiting.HasExited) waiting.Kill(); } catch (Exception) { } };
@@ -1200,7 +1406,7 @@ class Launcher : Form {
                     string m = e.Data.Substring(9);
                     BeginInvoke(new Action(() => {
                         netStatus.Text = char.ToUpper(m[0]) + m.Substring(1);
-                        if (!started && m.StartsWith("starting")) { started = true; netCancel.Visible = false; Hide(); }
+                        if (!started && m.StartsWith("starting")) { started = true; Ui.Show(netCancel, false); Hide(); }
                     }));
                 }
             };
@@ -1211,9 +1417,11 @@ class Launcher : Form {
         if (started) Hide();
         game.EnableRaisingEvents = true;
         game.Exited += (s, e) => BeginInvoke(new Action(() => {
-            if (net != null && !started) netStatus.Text = "The session didn't start (cancelled, or see the game's message / Game tab, Open last log).";
-            if (net != null) { netCancel.Visible = false; waiting = null; }
+            if (net != null && !started) netStatus.Text = "The session didn't start (cancelled, or see the game's message, or Last log on the Game page).";
+            if (net != null) { Ui.Show(netCancel, false); waiting = null; }
             Show(); Activate();
+            pads.Clear();
+            StartWatch();
         }));
     }
 
@@ -1229,17 +1437,19 @@ class Launcher : Form {
             return;
         }
         var f = new Launcher();
-        if (args.Length == 2 && args[0] == "--screenshot") {   // for checking the layout: render each tab to a PNG
+        if (args.Length == 2 && args[0] == "--screenshot") {   // for checking the layout: render each page to a PNG
             f.Show();
-            var tabs = (TabControl)f.Controls[0];
-            for (int i = 0; i < tabs.TabPages.Count; i++) {
-                tabs.SelectedIndex = i;
+            var end = DateTime.Now.AddSeconds(4);   // time for the controllers to show up
+            while (DateTime.Now < end) { Application.DoEvents(); Thread.Sleep(20); }
+            for (int i = 0; i < f.pages.Count; i++) {
+                f.Go(i);
                 Application.DoEvents();
                 using (var bmp = new Bitmap(f.Width, f.Height)) {
                     f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height));
                     bmp.Save(args[1] + i + ".png");
                 }
             }
+            f.Close();
             return;
         }
         Application.Run(f);

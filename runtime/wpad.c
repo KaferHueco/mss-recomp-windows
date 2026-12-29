@@ -148,7 +148,7 @@ static u8 cur_sample[4];   /* which of a channel's samples WPADRead gives (wpad_
 static float pptr[4][2];   /* pointers of players without the mouse */
 static void build_frame(int pl, int ch, WiiFrame *f) {
     memset(f, 0, sizeof *f);
-    int mode = input_player_mode(pl);
+    int mode = input_player_present(pl) ? input_player_mode(pl) : MODE_OFF;
     f->mode = (u8)mode;
     if (mode == MODE_OFF) return;
     if (mode == MODE_REAL) {
