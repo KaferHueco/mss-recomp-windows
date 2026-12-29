@@ -177,6 +177,7 @@ void controls_tick(int pl, int ch, ControlsOut *out) {
         if (ax > ay * 0.45f) { l = x < 0; r = x > 0; }
         if (ay > ax * 0.45f) { u = y < 0; d = y > 0; }
     }
+    static u32 steal_held[4];
     static u32 let_go[4];   /* the pitch button's release */
     static u8 pitching[4], going_back[4];
     if (p != P_RUN) going_back[pl] = 0;
@@ -190,13 +191,15 @@ void controls_tick(int pl, int ch, ControlsOut *out) {
         if (HELD(MENU_ABILITY)) b |= WII_1;
         break;
     case P_BAT:
+        if (!HELD(BAT_STEAL)) steal_held[pl] = 0;
         if (HELD(BAT_SWING)) b |= HELD(BAT_STAR) ? WII_1 | WII_2 : WII_2;   /* a star swing is 1 + 2 */
         if (HELD(BAT_BUNT)) b |= WII_1;
         if (HELD(BAT_STEAL) && !HELD(BAT_SWING)) {
-            /* stealing is tapping 1 with the d-pad toward the base (up 2nd, left 3rd, down home); without a direction
-             * 2nd and 3rd take turns, so whoever can go goes */
-            b |= dir & (SIDE_UP | SIDE_LEFT | SIDE_DOWN) ? dir : (t / 12) % 2 ? SIDE_LEFT : SIDE_UP;
-            if (beat) b |= WII_1;
+            /* a steal is 1 and the base's direction (up 2nd, left 3rd, down home) pressed together: again and again while
+             * the button is held. Without a direction 2nd and 3rd take turns, so whoever can go goes */
+            u32 n = steal_held[pl]++;
+            u16 to = dir & (SIDE_UP | SIDE_LEFT | SIDE_DOWN) ? dir : (n / 12) % 2 ? SIDE_LEFT : SIDE_UP;
+            if (n % 12 < 6) b |= (u16)(to | WII_1);
         } else if (HELD(BAT_CENTER)) b |= SIDE_DOWN;
         else b |= dir & (SIDE_LEFT | SIDE_RIGHT | SIDE_DOWN);   /* down: the middle too */
         break;
