@@ -16,9 +16,9 @@
 #include "glyphs.h"
 #include "prompts.h"
 
-enum { S_NONE, S_HUD, S_GUIDE, S_RULES, S_ICONS };
+enum { S_NONE, S_HUD, S_PANELS, S_GUIDE, S_RULES, S_ICONS };
 static const struct { u8 sheet, fmt; u16 w, h; u32 hash; } SHEETS[] = {
-    {S_HUD, 8, 1024, 1024, 0xF1571C2Eu}, {S_GUIDE, 8, 1024, 512, 0x0AE46982u}, {S_RULES, 8, 1024, 1024, 0x3FAE95BBu},
+    {S_HUD, 8, 1024, 1024, 0xF1571C2Eu}, {S_PANELS, 8, 1024, 1024, 0xD718B0B4u}, {S_GUIDE, 8, 1024, 512, 0x0AE46982u}, {S_RULES, 8, 1024, 1024, 0x3FAE95BBu},
     {S_ICONS, 9, 512, 1024, 0xFC20D091u}};
 static int sheet_of(const SpriteDraw *d) {
     int size = 0;
@@ -163,9 +163,10 @@ static int show(SpriteSwap *s, unsigned tex) {
 /* the cards over the players' heads: a panel, the pieces of a moving hand with a Wii Remote, the word, whose it is. The
  * word gets the whole panel, for our word and button */
 static struct { u64 frame; int n, on, left, player[8]; float x0, y0, x1, y1; } card;
-static int card_draw(const SpriteDraw *d, SpriteSwap *s) {
+static int card_draw(int sheet, const SpriteDraw *d, SpriteSwap *s) {
     if (card.frame != g_gpu.frames) { card.frame = g_gpu.frames; card.n = card.on = 0; }
-    if (d->n == 12 && d->v0 > 74 && d->v1 < 156 && d->u0 > 788 && d->u1 < 810) {
+    if (sheet == S_PANELS) {
+        if (d->n != 12 || !inside(d, 792, 78, 806, 152)) return SPRITE_KEEP;
         card.on = card.n < 8 && local_player(card.player[card.n]) >= 0;
         card.left = 10;
         card.x0 = d->x0; card.y0 = d->y0; card.x1 = d->x1; card.y1 = d->y1;
@@ -219,7 +220,7 @@ static int disc_draw(SpriteSwap *s, const SpriteDraw *d, int part, int icon) {
     return show(s, picture(key, w, h, paint_disc, &p));
 }
 static int hud_draw(const SpriteDraw *d, SpriteSwap *s) {
-    int r = card_draw(d, s);
+    int r = card_draw(S_HUD, d, s);
     if (r != SPRITE_KEEP || d->n != 4) return r;
     static const struct { u8 icon, close; s16 u0, v0, u1, v1; } DISC[] = {
         {GI_A, 1, 712, 590, 750, 630}, {GI_1, 1, 754, 590, 792, 630}, {GI_2, 1, 796, 590, 836, 630}, {GI_Z, 1, 714, 634, 768, 682}, {GI_B, 1, 772, 664, 814, 718},
@@ -307,6 +308,7 @@ int prompts_draw(const SpriteDraw *d, SpriteSwap *s) {
     if (!glyphs_on()) return SPRITE_KEEP;
     switch (sheet) {
     case S_HUD: return hud_draw(d, s);
+    case S_PANELS: return card_draw(sheet, d, s);
     case S_GUIDE: return guide_draw(d, s);
     case S_RULES:   /* the "Controls" button */
         if (d->n == 4 && is_cell(d, 964, 958, 1012, 1022)) return pad_picture(s, P_OTHER, 0, 48 * 6, 64 * 6);
