@@ -36,6 +36,7 @@
     X(WM_SHAKE,        "Shake", "Motion") \
     X(WM_PITCH_UP,     "Pitch Up", "Motion") \
     X(WM_THROW,        "Pitch Down", "Motion") \
+    X(WM_CHARGE,       "Wind up (hold) and release", "Motion") \
     X(WM_TILT_LEFT,    "Tilt left", "Motion") \
     X(WM_TILT_RIGHT,   "Tilt right", "Motion") \
     X(WM_TILT_UP,      "Tilt Up", "Motion") \
@@ -60,6 +61,8 @@ int input_capture_main(void);       /* `mss --capture-pad`: print the next contr
 enum { MODE_OFF, MODE_WIIMOTE = 2, MODE_REAL = 3 };   /* an emulated remote, a real one (1 was "context sensitive", removed) */
 int input_player_mode(int pl);
 int input_player_nunchuk(int pl);    /* emulated remote: a Nunchuk is plugged in */
+int input_player_auto(int pl);       /* no controller input bound: the automatic layout (input.c, AUTO_PAD) is used */
+int input_pointer_hidden(int pl);    /* automatic layout: moving in menus with the stick / d-pad puts the pointer away */
 int input_player_wiimote(int pl);    /* real remote: which paired Wii Remote (0-3) */
 int input_player_mouse(int pl);      /* the keyboard and mouse belong to this player */
 float input_value_p(int pl, Action a);

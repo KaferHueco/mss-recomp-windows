@@ -203,6 +203,13 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
             if (m[k] && (!was[pl][k] || gid[k] == G_SHAKE)) next[pl] = (s8)gid[k];
             was[pl][k] = (u8)m[k];
         }
+        /* one button for both halves: press winds up (and stays wound up while held), letting go throws / swings */
+        static u8 charge_was[4], unwind[4];
+        int charge = H(WM_CHARGE);
+        if (charge && !charge_was[pl]) { next[pl] = G_PITCH_UP; unwind[pl] = 0; }
+        if (!charge && charge_was[pl]) unwind[pl] = 1;
+        charge_was[pl] = (u8)charge;
+        if (unwind[pl] && next[pl] < 0) { next[pl] = G_PITCH_DOWN; unwind[pl] = 0; }   /* (after the windup, however short the press) */
         if (next[pl] >= 0 && !sw[ch].t) { shake = 1; gesture = next[pl]; next[pl] = -1; }
         /* tilt: gravity turned toward the tilted axis, up to 90 degrees */
         float tx = clamp1(V(WM_TILT_RIGHT) - V(WM_TILT_LEFT)), ty = clamp1(V(WM_TILT_UP) - V(WM_TILT_DOWN));
@@ -221,6 +228,7 @@ static void build_frame(int pl, int ch, WiiFrame *f) {
         if (pdx || pdy) g_pad.ir_valid = 1;
         valid = g_pad.ir_valid;
     } else { px = &pptr[pl][0]; py = &pptr[pl][1]; }
+    if (input_pointer_hidden(pl)) valid = 0;   /* off screen, so it doesn't fight the stick over the menu's selection */
     if (pdx || pdy) { *px = clamp1(*px + pdx * 0.035f); *py = clamp1(*py + pdy * 0.035f); }
     /* controller motion (input.c): its accelerometer samples below, its gyro moves the pointer */
     int n = samples_this_retrace();

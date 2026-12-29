@@ -19,6 +19,28 @@ const char *input_action_id(Action a) { return ACT[a].id; }
 /* default bindings: none, every player binds their own (the launcher warns about an unbound remote) */
 static const char *DEFAULTS[ACT_COUNT];
 
+/* The automatic controller layout: what any controller does for a player who hasn't bound a controller input
+ * themselves, so a controller works as soon as it's connected. It's the game's Wii Remote + Nunchuk scheme (the one
+ * whose menus also take the stick and d-pad), so the Nunchuk counts as plugged in while it's used (auto_nunchuk).
+ * Binding any controller input turns it off for that player; keyboard and mouse bindings live next to it. */
+static const char *AUTO_PAD[ACT_COUNT] = {
+    [ACT_WM_A] = "pad:a, pad:rb",          /* RB is A + B together (title screen, star moves) */
+    [ACT_WM_B] = "pad:b, pad:rb",
+    [ACT_WM_1] = "pad:ls",
+    [ACT_WM_2] = "pad:rs",
+    [ACT_WM_PLUS] = "pad:start",
+    [ACT_WM_MINUS] = "pad:back",
+    [ACT_WM_HOME] = "pad:guide",
+    [ACT_WM_UP] = "pad:up", [ACT_WM_DOWN] = "pad:down", [ACT_WM_LEFT] = "pad:left", [ACT_WM_RIGHT] = "pad:right",
+    [ACT_NC_UP] = "pad:ly-", [ACT_NC_DOWN] = "pad:ly+", [ACT_NC_LEFT] = "pad:lx-", [ACT_NC_RIGHT] = "pad:lx+",
+    [ACT_NC_Z] = "pad:lb",
+    [ACT_NC_C] = "pad:lt",
+    [ACT_WM_POINT_UP] = "pad:ry-", [ACT_WM_POINT_DOWN] = "pad:ry+", [ACT_WM_POINT_LEFT] = "pad:rx-", [ACT_WM_POINT_RIGHT] = "pad:rx+",
+    [ACT_WM_THROW] = "pad:x",              /* at once: quick swing, throw the ball */
+    [ACT_WM_SHAKE] = "pad:y",
+    [ACT_WM_CHARGE] = "pad:rt",            /* hold: wind up / charge; let go: pitch / swing */
+};
+
 /* ---------------------------------------------------------------- bindings */
 
 enum { B_KEY, B_MOUSE, B_PAD_BUTTON, B_PAD_AXIS, B_JOY_BUTTON, B_JOY_AXIS, B_JOY_HAT };
@@ -34,7 +56,12 @@ static int pdev[NPL] = {DEV_ANY, DEV_PAD1 + 1, DEV_PAD1 + 2, DEV_PAD1 + 3};
 static int pnunchuk[NPL];          /* off by default: the sideways scheme */
 static const char *MODE_NAMES[] = {"off", "wiimote", "wiimote", "real"};   /* by MODE_*; 1 was "context" / "gamepad" (removed) */
 int input_player_mode(int pl) { return pl >= 0 && pl < NPL ? pmode[pl] : MODE_OFF; }
-int input_player_nunchuk(int pl) { return pl >= 0 && pl < NPL && pnunchuk[pl]; }
+static int autopad[NPL], unbound[NPL];        /* the automatic layout is on; the player has no bindings at all */
+static volatile int auto_nunchuk[NPL];        /* set for good once the automatic layout is in use */
+static volatile int ptr_hidden[NPL];
+int input_player_nunchuk(int pl) { return pl >= 0 && pl < NPL && (pnunchuk[pl] || auto_nunchuk[pl]); }
+int input_player_auto(int pl) { return pl >= 0 && pl < NPL && autopad[pl]; }
+int input_pointer_hidden(int pl) { return pl >= 0 && pl < NPL && ptr_hidden[pl]; }
 int input_player_wiimote(int pl) { return pl >= 0 && pl < NPL && pdev[pl] >= DEV_WIIMOTE1 && pdev[pl] < DEV_NONE ? pdev[pl] - DEV_WIIMOTE1 : pl; }
 int input_player_mouse(int pl) {   /* the first player whose device takes in the keyboard and mouse */
     for (int i = 0; i < NPL; i++)
@@ -151,8 +178,7 @@ static int parse(const char *s, Binding *b) {
     return 0;
 }
 
-static void set_bindings(int pl, Action a, const char *list) {
-    nbinds[pl][a] = 0;
+static void add_bindings(int pl, Action a, const char *list) {
     char buf[512];
     snprintf(buf, sizeof buf, "%s", list);
     for (char *t = strtok(buf, ","); t; t = strtok(NULL, ",")) {
@@ -167,6 +193,8 @@ static void set_bindings(int pl, Action a, const char *list) {
     }
 }
 
+static void set_bindings(int pl, Action a, const char *list) { nbinds[pl][a] = 0; add_bindings(pl, a, list); }
+
 static void config_path(char *out, size_t n) { snprintf(out, n, "%s/controls.ini", plat_data_dir()); }
 
 static void write_defaults(const char *path) {
@@ -177,6 +205,7 @@ static void write_defaults(const char *path) {
                "# pad:<a b x y back guide start ls rs lb rb up down left right lx+ lx- ly+ ly- rx+ rx- ry+ ry- lt rt>\n"
                "#   (Xbox / XInput and other known controllers; a = bottom face button),\n"
                "# joy:b<n> joy:a<n>+ joy:a<n>- joy:h<n>up/down/left/right (any DirectInput device, raw).\n"
+               "# A player with no pad: / joy: binding at all gets the automatic controller layout.\n"
                "# The launcher edits this file; delete it to get the defaults back.\n"
                "# Each player: mode = off / wiimote (emulated) / real (a real Wii Remote),\n"
                "# device = any / keyboard / controller1-4 / wiimote1-4, nunchuk = 1 / 0 (emulated remote).\n");
@@ -244,6 +273,14 @@ void input_init(void) {
             if (!strcasecmp(k, ACT[a].id)) set_bindings(pl, (Action)a, v);
     }
     if (f) fclose(f);
+    for (int p = 0; p < NPL; p++) {   /* no controller input bound: the automatic layout */
+        int pads = 0, any = 0;
+        for (int a = 0; a < ACT_COUNT; a++)
+            for (int k = 0; k < nbinds[p][a]; k++) { any = 1; pads |= binds[p][a][k].kind >= B_PAD_BUTTON; }
+        unbound[p] = !any;
+        autopad[p] = !pads && pmode[p] == MODE_WIIMOTE;
+        if (autopad[p]) for (int a = 0; a < ACT_COUNT; a++) if (AUTO_PAD[a]) add_bindings(p, (Action)a, AUTO_PAD[a]);
+    }
     if (sdl) fprintf(stderr, "input: bindings from %s\n", path);
     static int told;
     if (!told++)
@@ -251,7 +288,7 @@ void input_init(void) {
             if (pmode[i] != MODE_OFF) {
                 char dn[16];
                 dev_name(pdev[i], dn, sizeof dn);
-                fprintf(stderr, "input: player %d: %s, %s\n", i + 1, MODE_NAMES[pmode[i]], dn);
+                fprintf(stderr, "input: player %d: %s, %s%s\n", i + 1, MODE_NAMES[pmode[i]], dn, autopad[i] ? ", automatic controller layout" : "");
             }
 }
 
@@ -259,6 +296,7 @@ void input_init(void) {
 
 #define MAXPAD 8
 static void *joys[MAXPAD], *gcs[MAXPAD];
+static u8 raw_ready[MAXPAD];           /* raw axes seen near the middle (see raw_axis) */
 static float value[NPL][ACT_COUNT];   /* written on the window thread, read on the game thread */
 
 static float axis01(short v, int dir) {
@@ -394,36 +432,83 @@ int input_motion(int pl, int n, float acc[][3], float ptr[2]) {
     return 0;
 }
 
+/* A controller keeps its slot ("Controller 1-4") until it's unplugged. SDL renumbers its device indices when one goes,
+ * so a device is recognised by its instance id: without that, one that comes back could be missed. */
 static void open_devices(void) {
     static int tick;
     if (tick++ % 60) return;   /* hot-plug: look about once a second */
+    static int (*DeviceInstanceID)(int), (*InstanceID)(void *);
+    if (!DeviceInstanceID) {
+        DeviceInstanceID = (int (*)(int))plat_dlsym(sdl, "SDL_JoystickGetDeviceInstanceID");
+        InstanceID = (int (*)(void *))plat_dlsym(sdl, "SDL_JoystickInstanceID");
+    }
     for (int i = 0; i < MAXPAD; i++)
-        if (joys[i] && !SDL_JoystickGetAttached_(joys[i])) { joys[i] = gcs[i] = NULL; mot[i].id = -1; }
+        if (joys[i] && !SDL_JoystickGetAttached_(joys[i])) {
+            fprintf(stderr, "input: controller %d disconnected\n", i + 1);
+            joys[i] = gcs[i] = NULL; mot[i].id = -1; raw_ready[i] = 0;
+        }
     int n = SDL_NumJoysticks_();
-    for (int i = 0; i < n && i < MAXPAD; i++) {
-        if (joys[i]) continue;
-        if (SDL_IsGameController_(i)) gcs[i] = SDL_GameControllerOpen_(i);
-        joys[i] = SDL_JoystickOpen_(i);
-        if (joys[i]) fprintf(stderr, "input: controller %s%s\n", SDL_JoystickName_(joys[i]), gcs[i] ? "" : " (raw / DirectInput)");
+    for (int d = 0; d < n; d++) {
+        int i = d, known = 0;
+        if (DeviceInstanceID && InstanceID) {
+            int id = DeviceInstanceID(d);
+            for (int k = 0; k < MAXPAD; k++) known |= joys[k] && InstanceID(joys[k]) == id;
+            for (i = 0; i < MAXPAD && joys[i]; i++) ;
+        }
+        if (known || i >= MAXPAD || joys[i]) continue;
+        if (SDL_IsGameController_(d)) gcs[i] = SDL_GameControllerOpen_(d);
+        joys[i] = SDL_JoystickOpen_(d);
+        if (joys[i]) fprintf(stderr, "input: controller %d: %s%s\n", i + 1, SDL_JoystickName_(joys[i]), gcs[i] ? "" : " (raw / DirectInput)");
         motion_open(i);
     }
+}
+
+/* ---------------------------------------------------------------- controllers SDL has no layout for
+ * The automatic layout still works on them, by the usual button orders: 15 or more buttons is the Bluetooth / HID gamepad
+ * numbering (A B C X Y Z L R L2 R2 ...), 12 to 14 the DirectInput one (triggers are buttons 6 and 7), fewer XInput's.
+ * Sticks are axes 0 1 and 2 3 (or 5 when there are more), the d-pad hat 0. */
+static int raw_button(int i, int b) {
+    static const signed char HID[11] = {0, 1, 3, 4, 10, 12, 11, 13, 14, 6, 7}, DI[11] = {0, 1, 2, 3, 8, 12, 9, 10, 11, 4, 5},
+                             XI[11] = {0, 1, 2, 3, 6, 10, 7, 8, 9, 4, 5};
+    int n = SDL_JoystickNumButtons_(joys[i]);
+    if (b >= 11) {   /* up down left right */
+        static const u8 HAT[4] = {1, 4, 8, 2};
+        return SDL_JoystickNumHats_(joys[i]) > 0 && (SDL_JoystickGetHat_(joys[i], 0) & HAT[b - 11]) != 0;
+    }
+    int r = (n >= 15 ? HID : n >= 12 ? DI : XI)[b];
+    return r < n && SDL_JoystickGetButton_(joys[i], r);
+}
+static float raw_axis(int i, int a, int dir) {
+    int n = SDL_JoystickNumButtons_(joys[i]), na = SDL_JoystickNumAxes_(joys[i]);
+    if (a >= 4) {
+        int r = n >= 15 ? a + 4 : n >= 12 ? a + 2 : -1;
+        return r >= 0 && SDL_JoystickGetButton_(joys[i], r) ? 1 : 0;
+    }
+    int r = a == 3 && na >= 6 ? 5 : a;
+    if (r >= na || r >= 8) return 0;
+    short v = SDL_JoystickGetAxis_(joys[i], r);
+    if (v > -8000 && v < 8000) raw_ready[i] |= (u8)(1 << r);   /* not a stick until it has been seen at rest */
+    return raw_ready[i] >> r & 1 ? axis01(v, dir) : 0;
 }
 
 /* does device d (DEV_*) include controller i / the keyboard and mouse? */
 static int dev_has_pad(int d, int i) { return d == DEV_ANY || (d >= DEV_PAD1 && d < DEV_WIIMOTE1 && i == d - DEV_PAD1); }
 static int dev_has_keys(int d) { return d == DEV_ANY || d == DEV_KEYBOARD; }
 
-static float binding_value(const Binding *b, const u8 *keys, u32 mouse, int dev) {
+static float binding_value(const Binding *b, const u8 *keys, u32 mouse, int dev, int autolayout) {
     float v = 0;
     switch (b->kind) {
     case B_KEY: return dev_has_keys(dev) && keys && keys[b->index] ? 1 : 0;
     case B_MOUSE: return dev_has_keys(dev) && (mouse >> b->index) & 1 ? 1 : 0;   /* SDL: left 1, middle 2, right 4, x1 8, x2 16 */
     case B_PAD_BUTTON:
-        for (int i = 0; i < MAXPAD; i++) if (dev_has_pad(dev, i) && gcs[i] && SDL_GameControllerGetButton_(gcs[i], b->index)) return 1;
+        for (int i = 0; i < MAXPAD; i++) if (dev_has_pad(dev, i) && (gcs[i] ? SDL_GameControllerGetButton_(gcs[i], b->index) : autolayout && joys[i] && raw_button(i, b->index))) return 1;
         return 0;
     case B_PAD_AXIS:
         for (int i = 0; i < MAXPAD; i++)
-            if (dev_has_pad(dev, i) && gcs[i]) { float f = axis01(SDL_GameControllerGetAxis_(gcs[i], b->index), b->dir); if (f > v) v = f; }
+            if (dev_has_pad(dev, i) && (gcs[i] || (autolayout && joys[i]))) {
+                float f = gcs[i] ? axis01(SDL_GameControllerGetAxis_(gcs[i], b->index), b->dir) : raw_axis(i, b->index, b->dir);
+                if (f > v) v = f;
+            }
         return v;
     case B_JOY_BUTTON:
         for (int i = 0; i < MAXPAD; i++)
@@ -471,15 +556,33 @@ void input_poll(void) {
     SDL_GameControllerUpdate_();
     SDL_JoystickUpdate_();
     const u8 *keys = SDL_GetKeyboardState_(NULL);
-    u32 mouse = SDL_GetMouseState_(NULL, NULL);
+    int mx = 0, my = 0;
+    static int lmx = -1, lmy = -1;
+    u32 mouse = SDL_GetMouseState_(&mx, &my);
+    int mouse_moved = lmx >= 0 && (mx != lmx || my != lmy);
+    lmx = mx; lmy = my;
     rumble();
     for (int pl = 0; pl < NPL; pl++) {
-        int on = pmode[pl] == MODE_WIIMOTE;
+        int on = pmode[pl] == MODE_WIIMOTE, used = 0;
         for (int a = 0; a < ACT_COUNT; a++) {
             float v = 0;
-            if (on) for (int k = 0; k < nbinds[pl][a]; k++) { float f = binding_value(&binds[pl][a][k], keys, mouse, pdev[pl]); if (f > v) v = f; }
+            if (on) for (int k = 0; k < nbinds[pl][a]; k++) {
+                float f = binding_value(&binds[pl][a][k], keys, mouse, pdev[pl], autopad[pl]);
+                if (f > v) v = f;
+                used |= autopad[pl] && f > 0.5f && binds[pl][a][k].kind >= B_PAD_BUTTON;
+            }
             value[pl][a] = v;
         }
+        if (!on || !autopad[pl]) continue;
+        /* the Nunchuk of the automatic layout: from the start for a player with no bindings, otherwise once the
+         * controller is used (their keyboard may be set up for the sideways remote) */
+        if (unbound[pl]) for (int i = 0; i < MAXPAD; i++) used |= joys[i] && dev_has_pad(pdev[pl], i);
+        if (used) auto_nunchuk[pl] = 1;
+#define V(a) value[pl][ACT_##a]
+        if ((mouse_moved && input_player_mouse(pl)) || V(WM_POINT_UP) > 0 || V(WM_POINT_DOWN) > 0 || V(WM_POINT_LEFT) > 0 || V(WM_POINT_RIGHT) > 0) ptr_hidden[pl] = 0;
+        else if (V(NC_UP) > 0.5f || V(NC_DOWN) > 0.5f || V(NC_LEFT) > 0.5f || V(NC_RIGHT) > 0.5f ||
+                 V(WM_UP) > 0.5f || V(WM_DOWN) > 0.5f || V(WM_LEFT) > 0.5f || V(WM_RIGHT) > 0.5f) ptr_hidden[pl] = 1;
+#undef V
     }
 }
 
@@ -535,14 +638,14 @@ int input_list_pads_main(void) {
 
 /* ---------------------------------------------------------------- for the launcher */
 
-/* `mss --list-actions`: id, group, label and default bindings, tab-separated, one action per line */
+/* `mss --list-actions`: id, group, label, default bindings and automatic controller layout, tab-separated, one action per line */
 int input_list_main(void) {
     for (int a = 0; a < ACT_COUNT; a++) {
         char id[64];
         int k = 0;
         for (const char *p = ACT[a].id; *p && k < 63; p++) id[k++] = (char)tolower((unsigned char)*p);
         id[k] = 0;
-        printf("%s\t%s\t%s\t%s\n", id, ACT[a].group, ACT[a].label, DEFAULTS[a] ? DEFAULTS[a] : "");
+        printf("%s\t%s\t%s\t%s\t%s\n", id, ACT[a].group, ACT[a].label, DEFAULTS[a] ? DEFAULTS[a] : "", AUTO_PAD[a] ? AUTO_PAD[a] : "");
     }
     return 0;
 }
