@@ -18,6 +18,7 @@ using System.Windows.Forms;
 class ActionInfo {
     public string Id, Group, Label;
     public List<string> Defaults = new List<string>();
+    public List<string> Auto = new List<string>();   // the automatic controller layout (input.c, AUTO_PAD)
 }
 
 // one player's controls: mode, device, and their bindings (by action id)
@@ -424,6 +425,7 @@ class Launcher : Form {
             if (f.Length < 4) continue;
             var a = new ActionInfo { Id = f[0], Group = f[1], Label = f[2] };
             a.Defaults = SplitBindings(f[3]);
+            if (f.Length > 4) a.Auto = SplitBindings(f[4]);
             actions.Add(a);
         }
     }
@@ -458,6 +460,17 @@ class Launcher : Form {
         List<string> l;
         if (!players[cur].Binds.TryGetValue(a.Id, out l)) { l = new List<string>(a.Defaults); players[cur].Binds[a.Id] = l; }
         return l;
+    }
+
+    // no controller input bound: the game gives this player the automatic controller layout (as input.c decides it)
+    bool IsAuto(PlayerCfg pc) {
+        if (pc.Mode != "wiimote") return false;
+        foreach (var a in actions) {
+            List<string> l;
+            if (!pc.Binds.TryGetValue(a.Id, out l)) continue;
+            foreach (string b in l) if (b.StartsWith("pad:") || b.StartsWith("joy:")) return false;
+        }
+        return true;
     }
 
     void LoadControls() {
@@ -535,7 +548,8 @@ class Launcher : Form {
         nunchukBox.Checked = pc.Nunchuk;
         nunchukBox.Visible = pc.Mode == "wiimote";
         modeHelp.Text =
-            pc.Mode == "wiimote" ? "Bind the Wii Remote and Nunchuk buttons to your own gamepad, just as you would in an emulator. " +
+            pc.Mode == "wiimote" ? "Any controller works by itself: plug it in and play. To choose your own controls, bind them below; " +
+                                   "binding any controller input turns the automatic layout off for this player. " +
                                    "In netplay, everybody plays with their settings for Player 1." :
             pc.Mode == "real" ? "Pair the Wii Remote in Windows first: Settings > Bluetooth & devices > Add device > Bluetooth, then press the red sync button " +
                                 "under the battery cover (or 1 and 2) and pick Nintendo RVL-CNT-01. A sensor bar is needed for pointing." :
@@ -610,12 +624,18 @@ class Launcher : Form {
         list.Groups.Clear();
         var groups = new Dictionary<string, ListViewGroup>();
         string mode = players[cur].Mode;
+        bool auto = IsAuto(players[cur]) && players[cur].Device != "keyboard";
         foreach (var a in actions) {
             if (mode == "off" || mode == "real") break;   /* nothing to bind */
             ListViewGroup g;
             if (!groups.TryGetValue(a.Group, out g)) { g = new ListViewGroup(a.Group); groups[a.Group] = g; list.Groups.Add(g); }
             var pretty = new List<string>();
             foreach (string b in Binds(a)) pretty.Add(Names.Pretty(b));
+            if (auto && a.Auto.Count > 0) {
+                var pads = new List<string>();
+                foreach (string b in a.Auto) pads.Add(Names.Pretty(b));
+                pretty.Add("Automatic: " + string.Join(" or ", pads));
+            }
             var item = new ListViewItem(new[] { a.Label, pretty.Count > 0 ? string.Join(", ", pretty) : "(not bound)" }, g) { Tag = a };
             list.Items.Add(item);
         }
@@ -1093,14 +1113,20 @@ class Launcher : Form {
             if (players[i].Mode != "wiimote") continue;
             bool any = false;
             foreach (var a in actions) { List<string> l; if (players[i].Binds.TryGetValue(a.Id, out l) && l.Count > 0) any = true; }
+            // the automatic layout needs no binds, only a controller (looked for again: it may have been plugged in since)
+            if (!any && IsAuto(players[i]) && players[i].Device != "keyboard") {
+                padNames.Clear();
+                LoadPads();
+                if (players[i].Device == "any" ? padNames.Count > 0 : padNames.Count >= players[i].Device[players[i].Device.Length - 1] - '0') continue;
+            }
             if (!any) unbound.Add(i);
         }
         if (unbound.Count == 0) return true;
         var who = new List<string>();
         foreach (int i in unbound) who.Add("Player " + (i + 1));
         string msg = string.Join(" and ", who) + (unbound.Count > 1 ? " are" : " is") + " set to Emulated Wii Remote but " +
-                     (unbound.Count > 1 ? "have" : "has") + " no inputs bound, so " + (unbound.Count > 1 ? "they" : "that player") +
-                     " won't be able to do anything in the game.\r\n\r\nPlay anyway?";
+                     (unbound.Count > 1 ? "have" : "has") + " no inputs bound and no controller is connected, so " + (unbound.Count > 1 ? "they" : "that player") +
+                     " won't be able to do anything in the game until a controller is connected (it can be plugged in while playing).\r\n\r\nPlay anyway?";
         if (MessageBox.Show(msg, Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes) return true;
         tabs.SelectedIndex = 0;
         playerBox.SelectedIndex = unbound[0];

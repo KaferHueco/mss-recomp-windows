@@ -56,15 +56,31 @@ Controls tab.
 **Emulated Wii Remote** works like Dolphin: you bind your keyboard, mouse or controller to the Wii
 Remote and Nunchuk buttons, the Nunchuk stick, the pointer, tilt and motions (swing, shake, pitch up,
 pitch down). You then pick the game's control scheme in its own Controls screen, the same as on a Wii.
-- Nothing is bound to start with. The launcher warns you if you press Play without any binds.
+- **Any controller works without setting anything up.** Connect it (before or while playing) and press Play. If you
+  haven't bound a controller input for a player, they get this layout (Xbox names; see below for the full list):
+
+  | Controller | In menus | In a match |
+  |---|---|---|
+  | Left stick | Move | Move the batter, pitcher, fielder; pick a base |
+  | A / B | OK / Back | Wii Remote A / B |
+  | RT | | Pitch or swing: hold to wind up, let go to throw or hit |
+  | X | | Quick swing; throw the ball |
+  | Y | | Shake (dash) |
+  | RB | A + B together (title screen) | A + B together |
+  | LB / LT | | Nunchuk Z / C |
+  | Right stick | Pointer | Pointer |
+  | Start / Back / Guide | + / - / HOME | + (pause) / - / HOME |
+  | D-pad, stick clicks | D-pad, 1 and 2 | D-pad, 1 and 2 |
+
+  It plays as a Wii Remote with a Nunchuk. Binding any controller input yourself turns it off for that player.
 - The motions play once per press (Shake keeps going while held). Pitching: Pitch Up winds up, Pitch
   Down throws (quickly one after the other: an uncharged pitch). Batting: Pitch Down alone is a slap hit,
   Pitch Up then Pitch Down a charged hit. Running: any motion.
 - **Sideways D-Pad Toggle** switches the d-pad between upright and sideways, like Dolphin's toggle. It
   starts upright, and a small message in the corner shows which way it's set.
 - Tick **Nunchuk plugged in** if you want the Nunchuk.
-- Xbox, PlayStation and Switch controllers are recognised by name. Any other controller works with its
-  raw buttons and sticks.
+- Xbox, PlayStation, Switch and 8BitDo controllers are recognised by name. Any other controller works with its
+  raw buttons and sticks (the automatic layout guesses their order; bind them yourself if it guesses wrong).
 
 **Real Wii Remote** uses an actual Wii Remote paired with Windows. Go to Settings, Bluetooth & devices,
 Add device, Bluetooth, then press the red sync button under the battery cover (or 1 and 2 together) and
