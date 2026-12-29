@@ -398,7 +398,7 @@ class Launcher : Form {
     static bool InMode(ActionInfo a, PlayerCfg pc) { return (a.Id.StartsWith("wm_") || a.Id.StartsWith("nc_")) == (pc.Mode == "wiimote"); }
     Toggle fullscreen, aspect43, interp, levels56, showLog, rumble, motion, texPacks, texDump, unlockAll;
     ComboBox scale, glyphs;
-    static readonly string[] GLYPHS = { "auto", "xbox", "ps", "nintendo", "off" };   // RT_GLYPHS: the buttons shown in the game
+    static readonly string[] GLYPHS = { "auto", "xbox", "ps", "nintendo" };   // RT_GLYPHS: the buttons shown in the game
 
     Launcher() {
         Text = "Mario Super Sluggers";
@@ -776,7 +776,7 @@ class Launcher : Form {
         // input.c: DualShock 4 / DualSense / Switch Pro / Joy-Con motion as the Wii Remote's (swings, gyro pointer)
         motion = new Toggle(Opt("motion", "0") == "1") { AccessibleName = "Motion controls" };
         glyphs = Drop(110);
-        glyphs.Items.AddRange(new object[] { "Automatic", "Xbox", "PlayStation", "Nintendo", "Wii Remote" });
+        glyphs.Items.AddRange(new object[] { "Automatic", "Xbox", "PlayStation", "Nintendo" });
         glyphs.SelectedIndex = Math.Max(0, Array.IndexOf(GLYPHS, Opt("glyphs", "auto")));
         glyphs.SelectedIndexChanged += (s, e) => { if (!filling) SaveOptions(); };
         glyphs.Margin = new Padding(0, Ui.S(2), 0, Ui.S(4));
