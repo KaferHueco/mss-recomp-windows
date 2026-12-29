@@ -392,10 +392,13 @@ class Launcher : Form {
     FlatBtn autoBtn;
     bool filling;
     readonly SortedDictionary<int, string> pads = new SortedDictionary<int, string>();   // connected controllers by slot (WatchPads)
-    static readonly string[] MODES = { "off", "wiimote", "real" };
-    static readonly string[] MODE_LABELS = { "Not playing", "Controller or keyboard", "Real Wii Remote" };
+    static readonly string[] MODES = { "off", "pad", "wiimote", "real" };
+    static readonly string[] MODE_LABELS = { "Not playing", "Controller buttons", "Emulated Wii Remote", "Real Wii Remote" };
+    static bool Plays(PlayerCfg pc) { return pc.Mode == "pad" || pc.Mode == "wiimote"; }   // with inputs from the list
+    static bool InMode(ActionInfo a, PlayerCfg pc) { return (a.Id.StartsWith("wm_") || a.Id.StartsWith("nc_")) == (pc.Mode == "wiimote"); }
     Toggle fullscreen, aspect43, interp, levels56, showLog, rumble, motion, texPacks, texDump, unlockAll;
-    ComboBox scale;
+    ComboBox scale, glyphs;
+    static readonly string[] GLYPHS = { "auto", "xbox", "ps", "nintendo" };   // RT_GLYPHS: the buttons shown in the game
 
     Launcher() {
         Text = "Mario Super Sluggers";
@@ -550,7 +553,7 @@ class Launcher : Form {
     }
 
     PlayerCfg NewPlayer(int i) {
-        var pc = new PlayerCfg { Mode = "wiimote", Device = "auto" };
+        var pc = new PlayerCfg { Mode = "pad", Device = "auto" };
         foreach (var a in actions) pc.Binds[a.Id] = new List<string>(a.Defaults);
         return pc;
     }
@@ -561,11 +564,12 @@ class Launcher : Form {
     void OwnLayout(PlayerCfg pc) {
         if (!IsAuto(pc)) return;
         foreach (var a in actions) {
+            if (!InMode(a, pc)) continue;
             List<string> l;
             if (!pc.Binds.TryGetValue(a.Id, out l)) pc.Binds[a.Id] = l = new List<string>();
             foreach (string b in a.Auto) if (!l.Contains(b)) l.Add(b);
         }
-        pc.Nunchuk = true;
+        if (pc.Mode == "wiimote") pc.Nunchuk = true;
     }
 
     List<string> Binds(ActionInfo a) {
@@ -576,10 +580,10 @@ class Launcher : Form {
 
     // no controller input bound: the game gives this player the automatic controller layout (as input.c decides it)
     bool IsAuto(PlayerCfg pc) {
-        if (pc.Mode != "wiimote") return false;
+        if (!Plays(pc)) return false;
         foreach (var a in actions) {
             List<string> l;
-            if (!pc.Binds.TryGetValue(a.Id, out l)) continue;
+            if (!InMode(a, pc) || !pc.Binds.TryGetValue(a.Id, out l)) continue;
             foreach (string b in l) if (IsPad(b)) return false;
         }
         return true;
@@ -601,18 +605,21 @@ class Launcher : Form {
             if (eq < 0) continue;
             string id = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
             if (id == "version") { int.TryParse(v, out version); continue; }
-            if (id == "mode") { players[pl].Mode = v == "off" || v == "real" ? v : "wiimote"; continue; }   // (the removed "context" / "gamepad": an emulated remote)
+            if (id == "mode") { players[pl].Mode = v == "off" || v == "real" || v == "pad" ? v : "wiimote"; continue; }   // (the removed "context" / "gamepad": an emulated remote)
             if (id == "device") { players[pl].Device = v; continue; }
             if (id == "nunchuk") { players[pl].Nunchuk = v != "0"; continue; }
             foreach (var a in actions) if (string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase)) players[pl].Binds[a.Id] = SplitBindings(v);
         }
-        if (version >= 2) return;
+        if (version >= 3) return;
         // a file from before controllers were set up automatically: players nobody had set up become automatic
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 4 && version < 2; i++) {
             bool bound = false;
             foreach (var l in players[i].Binds.Values) bound |= l.Count > 0;
             if (!bound && (i == 0 ? players[i].Mode == "wiimote" && players[i].Device == "any" : players[i].Mode == "off")) players[i] = NewPlayer(i);
         }
+        // ... and from before the button controls: everybody gets those (their Wii Remote inputs stay, under "Emulated Wii Remote")
+        foreach (var p in players) if (p.Mode == "wiimote") p.Mode = "pad";
+        if (actions.Count > 0) SaveControls();
     }
 
     void SaveControls() {
@@ -620,8 +627,8 @@ class Launcher : Form {
         sb.AppendLine("# Mario Super Sluggers controls (written by the launcher): action = bindings, separated by commas.");
         sb.AppendLine("# key:<SDL key name>, mouse:left/right/middle/x1/x2, pad:<a b x y back guide start ls rs lb rb up down left right");
         sb.AppendLine("#   lx+ lx- ly+ ly- rx+ rx- ry+ ry- lt rt>, joy:b<n> joy:a<n>+/- joy:h<n>up/down/left/right. Delete the file to start over.");
-        sb.AppendLine("# Each player: mode = off / wiimote (emulated) / real, device = auto / any / keyboard / controller1-4 / wiimote1-4.");
-        sb.AppendLine("version = 2");
+        sb.AppendLine("# Each player: mode = off / pad (button controls) / wiimote (emulated) / real, device = auto / any / keyboard / controller1-4 / wiimote1-4.");
+        sb.AppendLine("version = 3");
         for (int i = 0; i < 4; i++) {
             var pc = players[i];
             sb.AppendLine();
@@ -670,10 +677,10 @@ class Launcher : Form {
             return here ? name : "Controller " + slot + " isn't connected";
         }
         int nth = 0;
-        for (int k = 0; k < i; k++) if (players[k].Mode == "wiimote" && players[k].Device == "auto") nth++;
+        for (int k = 0; k < i; k++) if (Plays(players[k]) && players[k].Device == "auto") nth++;
         foreach (var kv in pads) {
             bool taken = false;
-            foreach (var o in players) taken |= o.Mode == "wiimote" && (o.Device == "any" || o.Device == "controller" + kv.Key);
+            foreach (var o in players) taken |= Plays(o) && (o.Device == "any" || o.Device == "controller" + kv.Key);
             if (!taken && nth-- == 0) { here = true; return kv.Value; }
         }
         return i == 0 ? "Connect a controller to play" : "Joins when a controller connects";
@@ -700,10 +707,12 @@ class Launcher : Form {
         deviceBox.Enabled = pc.Mode != "off";
         bool auto = IsAuto(pc) && pc.Device != "keyboard";
         nunchukBox.Checked = pc.Nunchuk || auto;
+        nunchukBox.Parent.Visible = motion.Parent.Visible = pc.Mode == "wiimote";
+        glyphs.Parent.Visible = pc.Mode == "pad";
         nunchukBox.Enabled = pc.Mode == "wiimote" && !auto;
-        listTitle.Text = "Player " + (cur + 1) + (pc.Mode != "wiimote" ? "" : auto ? ": automatic layout" : ": your own layout");
+        listTitle.Text = "Player " + (cur + 1) + (!Plays(pc) ? "" : auto ? ": automatic layout" : ": your own layout");
         modeHelp.Text =
-            pc.Mode == "wiimote" ? (auto ? "Ready to play. Change any input you like: the rest stays as it is." :
+            Plays(pc) ? (auto ? "Ready to play. Change any input you like: the rest stays as it is." :
                                            "\"Use automatic layout\" puts the controller back to the standard setup.") :
             pc.Mode == "real" ? "Pair the Wii Remote in Windows first: Settings > Bluetooth & devices > Add device > Bluetooth, then press the red sync button " +
                                 "under the battery cover (or 1 and 2) and pick Nintendo RVL-CNT-01. A sensor bar is needed for pointing." :
@@ -766,15 +775,21 @@ class Launcher : Form {
         nunchukBox = new Toggle(false) { AccessibleName = "Nunchuk" };
         // input.c: DualShock 4 / DualSense / Switch Pro / Joy-Con motion as the Wii Remote's (swings, gyro pointer)
         motion = new Toggle(Opt("motion", "0") == "1") { AccessibleName = "Motion controls" };
+        glyphs = Drop(110);
+        glyphs.Items.AddRange(new object[] { "Automatic", "Xbox", "PlayStation", "Nintendo" });
+        glyphs.SelectedIndex = Math.Max(0, Array.IndexOf(GLYPHS, Opt("glyphs", "auto")));
+        glyphs.SelectedIndexChanged += (s, e) => { if (!filling) SaveOptions(); };
+        glyphs.Margin = new Padding(0, Ui.S(2), 0, Ui.S(4));
         var tip = new ToolTip();
+        tip.SetToolTip(glyphs, "The button names the game shows on the screen. Pick Nintendo if A and B are the other way round on your controller");
         tip.SetToolTip(motion, "Swing and point by moving a DualShock 4, DualSense, Pro Controller or Joy-Con");
         tip.SetToolTip(nunchukBox, "Play as a Wii Remote with a Nunchuk (always on with the automatic layout)");
         foreach (Control c in new Control[] { modeBox, deviceBox }) c.Margin = new Padding(0, Ui.S(2), Ui.S(18), Ui.S(4));
         foreach (Control c in new Control[] { nunchukBox, motion }) c.Margin = new Padding(0, Ui.S(3), Ui.S(18), Ui.S(4));
-        var opts = Row(Pair("Plays with", modeBox), Pair("Device", deviceBox), Pair("Nunchuk", nunchukBox), Pair("Motion", motion));
+        var opts = Row(Pair("Plays with", modeBox), Pair("Device", deviceBox), Pair("Nunchuk", nunchukBox), Pair("Motion", motion), Pair("Buttons shown", glyphs));
         listTitle = new Txt("", 11, true, Ui.Ink);
         modeHelp = new Txt("", 9.5f, false, Ui.Muted);
-        modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; if (players[cur].Mode == "wiimote") players[cur].Device = "auto"; ShowPlayer(); SaveControls(); };
+        modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; if (Plays(players[cur])) players[cur].Device = "auto"; ShowPlayer(); SaveControls(); };
         deviceBox.SelectedIndexChanged += (s, e) => { if (filling || deviceBox.SelectedIndex < 0) return; players[cur].Device = Devices(players[cur].Mode)[deviceBox.SelectedIndex].Key; ShowPlayer(); SaveControls(); };
         nunchukBox.CheckedChanged += (s, e) => { if (filling) return; players[cur].Nunchuk = nunchukBox.Checked; SaveControls(); };
         list = new BindList { AccessibleName = "Inputs" };
@@ -796,8 +811,9 @@ class Launcher : Form {
         autoBtn.Click += (s, e) => {
             if (!IsAuto(players[cur]) && MessageBox.Show(this, "Put Player " + (cur + 1) + "'s controller back to the automatic layout? Keyboard and mouse inputs stay.", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             var pc = players[cur];
-            pc.Mode = "wiimote"; pc.Device = "auto"; pc.Nunchuk = false;
-            foreach (var l in pc.Binds.Values) l.RemoveAll(IsPad);
+            if (!Plays(pc)) pc.Mode = "pad";
+            pc.Device = "auto"; pc.Nunchuk = false;
+            foreach (var a in actions) { List<string> l; if (InMode(a, pc) && pc.Binds.TryGetValue(a.Id, out l)) l.RemoveAll(IsPad); }
             ShowPlayer();
             SaveControls();
         };
@@ -818,18 +834,32 @@ class Launcher : Form {
         {"nc_left", new[] { "Move left", "Nunchuk stick" }}, {"nc_right", new[] { "Move right", "Nunchuk stick" }}};
     static readonly string[][] GROUPS = { new[] { "Motion", "Swing, pitch and motion" }, new[] { "Nunchuk", "Movement (Nunchuk)" },
                                           new[] { "Wiimote Buttons", "Buttons" }, new[] { "Pointer", "Pointer" } };
+    static readonly string[] PAD_GROUPS = { "Batting", "Pitching", "Fielding", "Running", "Moving and aiming", "Pointer", "Menus", "Minigames and close plays" };
 
     void FillList() {
         int sel = list.SelectedIndex, top = list.TopIndex;
         list.BeginUpdate();
         list.Items.Clear();
         bool auto = IsAuto(players[cur]) && players[cur].Device != "keyboard";
-        if (players[cur].Mode == "wiimote")
+        if (players[cur].Mode == "pad")
+            foreach (string g in PAD_GROUPS) {
+                list.Items.Add(new BindRow { Heading = g });
+                foreach (var a in actions) {
+                    if (a.Group != g || !InMode(a, players[cur])) continue;
+                    int p = a.Label.IndexOf(" (");   // "Swing (hold to charge)": the name, a note
+                    var row = new BindRow { Name = p > 0 ? a.Label.Substring(0, p) : a.Label, Note = p > 0 ? a.Label.Substring(p + 2).TrimEnd(')') : null, Action = a };
+                    if (auto) row.Keys.AddRange(a.Auto);
+                    foreach (string b in Binds(a)) if (!row.Keys.Contains(b)) row.Keys.Add(b);
+                    foreach (string b in row.Keys) row.Chips.Add(Names.Short(b));
+                    list.Items.Add(row);
+                }
+            }
+        else if (players[cur].Mode == "wiimote")
             foreach (var g in GROUPS) {
                 list.Items.Add(new BindRow { Heading = g[1] });
                 var unset = new List<BindRow>();   // after the ones that do something
                 foreach (string id in new[] { "wm_charge", "wm_throw", "wm_shake", null }) foreach (var a in actions) {
-                    if (a.Group != g[0] || (id != null ? a.Id != id : a.Id == "wm_charge" || a.Id == "wm_throw" || a.Id == "wm_shake")) continue;
+                    if (a.Group != g[0] || !InMode(a, players[cur]) || (id != null ? a.Id != id : a.Id == "wm_charge" || a.Id == "wm_throw" || a.Id == "wm_shake")) continue;
                     string[] plain;
                     if (!PLAIN.TryGetValue(a.Id, out plain)) plain = new[] { a.Label, null };
                     var row = new BindRow { Name = plain[0], Note = plain[1], Action = a };
@@ -904,6 +934,7 @@ class Launcher : Form {
         options["scale"] = scale.SelectedIndex <= 0 ? "auto" : scale.SelectedIndex.ToString();
         options["showlog"] = showLog.Checked ? "1" : "0";
         options["rumble"] = rumble.Checked ? "1" : "0";
+        options["glyphs"] = GLYPHS[Math.Max(0, glyphs.SelectedIndex)];
         options["motion"] = motion.Checked ? "1" : "0";
         options["unlockall"] = unlockAll.Checked ? "1" : "0";
         options["texpacks"] = texPacks.Checked ? "1" : "0";
@@ -1326,9 +1357,9 @@ class Launcher : Form {
         var unbound = new List<int>();
         for (int i = 0; i < 4; i++) {
             if (only >= 0 && i != only) continue;
-            if (players[i].Mode != "wiimote") continue;
+            if (!Plays(players[i])) continue;
             bool any = false;
-            foreach (var a in actions) { List<string> l; if (players[i].Binds.TryGetValue(a.Id, out l) && l.Count > 0) any = true; }
+            foreach (var a in actions) { List<string> l; if (InMode(a, players[i]) && players[i].Binds.TryGetValue(a.Id, out l) && l.Count > 0) any = true; }
             bool here;   // the automatic layout needs no binds, only a controller
             PadFor(i, out here);
             if (!any && IsAuto(players[i]) && (here && players[i].Device != "keyboard" && (players[i].Device != "any" || pads.Count > 0) || players[i].Device == "auto" && i > 0)) continue;
@@ -1385,6 +1416,7 @@ class Launcher : Form {
         if (interp.Checked && net == null) psi.EnvironmentVariables["RT_INTERP"] = "1";   // netplay: off (see the Netplay tab)
         if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();
         if (!rumble.Checked) psi.EnvironmentVariables["RT_RUMBLE"] = "0";
+        if (glyphs.SelectedIndex > 0) psi.EnvironmentVariables["RT_GLYPHS"] = GLYPHS[glyphs.SelectedIndex];
         if (motion.Checked) psi.EnvironmentVariables["RT_MOTION"] = "1";
         if (unlockAll.Checked) psi.EnvironmentVariables["RT_UNLOCK_ALL"] = "1";
         if (!texPacks.Checked) psi.EnvironmentVariables["RT_TEXPACKS"] = "0";

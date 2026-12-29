@@ -54,37 +54,46 @@ stretching, and wider windows just show more to the sides.
 Each player (1 to 4) has a control mode, a device, and their own binds. Pick the player at the top of the
 Controllers page.
 
+**Controller buttons** (the default) needs no motion and no setup. Connect a controller, before or while playing, and
+press Play. The buttons are laid out the way the GameCube's Mario baseball game had them (Xbox names):
+
+| Controller | Batting | Pitching | Fielding | Running |
+|---|---|---|---|---|
+| Left stick, D-pad | Move in the box | Move on the mound, curve the ball | Move, pick a base | Pick a base |
+| A | Swing (hold to charge) | Pitch (hold to charge) | Throw, jump, dive | |
+| B | Bunt (hold) | Pick off a runner | Dash (hold or tap) | Dash (hold or tap) |
+| X | | | Switch fielder | Go back |
+| Y | Steal | | Attack | Advance |
+| RT / RB + A | Star swing | Star pitch | Attack | |
+| LT / LB | Back to the middle | Back to the middle | Switch fielder | |
+| Right stick | Pointer | Pointer | Pointer | Pointer |
+
+- **Changeup:** hold down (or up) while you let go of A. **Bases:** right is 1st, up 2nd, left 3rd, down home.
+- **Menus:** A is OK, B is Back, Start pauses. When picking players, X is the star player and Y the special ability.
+- **The game shows your buttons.** The cards over the players, the control guide, close plays and the button hints show
+  what you have bound, for the kind of controller you use (Xbox, PlayStation, Nintendo or keyboard). **Buttons shown**
+  on the Controllers page picks one: choose Nintendo if A and B are the other way round on your controller, as on many
+  8BitDo ones.
+- Underneath it is the game's own style for a Wii Remote held sideways, which these players always use, so everything
+  in the game can be reached. The "Controls" choice before a match changes nothing for them.
+- You can change any of it in the launcher: the rest of the layout stays, and **Use automatic layout** brings the
+  standard one back.
+- **Players join by using their controller**: the first one used is Player 1, the next Player 2, and so on up to 4.
+  To tie a player to one controller instead, pick it under **Device**.
+- Xbox, PlayStation, Switch and 8BitDo controllers are recognised by name. Any other controller works with its
+  raw buttons and sticks (the automatic layout guesses their order; change them yourself if it guesses wrong).
+
 **Emulated Wii Remote** works like Dolphin: you bind your keyboard, mouse or controller to the Wii
 Remote and Nunchuk buttons, the Nunchuk stick, the pointer, tilt and motions (swing, shake, pitch up,
 pitch down). You then pick the game's control scheme in its own Controls screen, the same as on a Wii.
-- **Any controller works without setting anything up.** Connect it (before or while playing) and press Play. If you
-  haven't bound a controller input for a player, they get this layout (Xbox names; see below for the full list):
-
-  | Controller | In menus | In a match |
-  |---|---|---|
-  | Left stick | Move | Move the batter, pitcher, fielder; pick a base |
-  | A / B | OK / Back | Wii Remote A / B |
-  | RT | | Pitch or swing: hold to wind up, let go to throw or hit |
-  | X | | Quick swing; throw the ball |
-  | Y | | Shake (dash) |
-  | RB | A + B together (title screen) | A + B together |
-  | LB / LT | | Nunchuk Z / C |
-  | Right stick | Pointer | Pointer |
-  | Start / Back / Guide | + / - / HOME | + (pause) / - / HOME |
-  | D-pad, stick clicks | D-pad, 1 and 2 | D-pad, 1 and 2 |
-
-  It plays as a Wii Remote with a Nunchuk. In the launcher you can change any of it: the rest of the layout stays, and
-  **Use automatic layout** brings the standard one back.
-- **Players join by using their controller**: the first one used is Player 1, the next Player 2, and so on up to 4.
-  To tie a player to one controller instead, pick it under **Device**.
+- A player with no controller input bound gets a Wii Remote + Nunchuk layout: stick moves, A / B are A / B, hold RT to
+  wind up and let go to pitch or swing, X throws, Y shakes, LB / LT are Z / C.
 - The motions play once per press (Shake keeps going while held). Pitching: Pitch Up winds up, Pitch
   Down throws (quickly one after the other: an uncharged pitch). Batting: Pitch Down alone is a slap hit,
   Pitch Up then Pitch Down a charged hit. Running: any motion.
 - **Sideways D-Pad Toggle** switches the d-pad between upright and sideways, like Dolphin's toggle. It
   starts upright, and a small message in the corner shows which way it's set.
 - Tick **Nunchuk plugged in** if you want the Nunchuk.
-- Xbox, PlayStation, Switch and 8BitDo controllers are recognised by name. Any other controller works with its
-  raw buttons and sticks (the automatic layout guesses their order; change them yourself if it guesses wrong).
 
 **Real Wii Remote** uses an actual Wii Remote paired with Windows. Go to Settings, Bluetooth & devices,
 Add device, Bluetooth, then press the red sync button under the battery cover (or 1 and 2 together) and
@@ -242,6 +251,7 @@ Running it again skips whatever's already done, so after a code change it only r
 - `runtime/threads.c`: the game's threads (fibers on Windows), interrupts
 - `runtime/disc.c`, `hle.c`, `ios.c`: disc access, SDK replacements, saves
 - `runtime/input.c`, `wpad.c`, `controls.c`: binds, and each player's Wii Remote built from them
+- `runtime/prompts.c`, `glyphs.c`: the game's button pictures redrawn as the player's own controller
 - `runtime/wiimote_hid.c`: real Wii Remotes paired with Windows
 - `runtime/gecko.c`: the Gecko code handler
 - `runtime/unlock.c`: Unlock everything

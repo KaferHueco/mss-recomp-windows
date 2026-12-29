@@ -69,8 +69,26 @@ void net_tick(u64 tick, const WiiFrame *local, WiiFrame out[4]);   /* every chan
 /* mod.c: mods' input callbacks on player 1's remote (wpad.c) */
 void mod_input_pad(u16 *buttons, float acc[3], WiiFrame *f, float *nx, float *ny, int *nc, int *nz, int *nunchuk);
 int rt_is_text(u32 a);              /* runtime.c: inside the game's code (DOL text sections) */
-/* controls.c */
+/* controls.c: button controls. The parts of the game, and what the player's buttons are in each */
+enum { P_MENU, P_BAT, P_PITCH, P_FIELD, P_RUN, P_OTHER, P_COUNT };
+typedef struct {
+    u16 buttons;            /* Wii Remote buttons */
+    float ptr_dx, ptr_dy;   /* pointer movement, -1..1 per tick (scaled by the caller) */
+} ControlsOut;
 void controls_init(void);
+void controls_begin_tick(void);     /* once per retrace, after the players' remotes */
+int controls_part(int pl);          /* which part of the game player pl is in now (P_*) */
+void controls_tick(int pl, int ch, ControlsOut *out);
+enum { GI_A, GI_B, GI_1, GI_2, GI_PLUS, GI_MINUS, GI_C, GI_Z, GI_DPAD, GI_HOME, GI_COUNT };   /* the game's button icons */
+int controls_glyph_actions(int part, int icon, int out[4]);   /* the actions an icon stands for (Action ids) */
+unsigned long long prompts_close_play(void);   /* prompts.c: the frame a close play's buttons were last on the screen */
+int prompts_runner_moving(void);    /* the little field on the screen: runners on their way to 1st (1), 2nd (2), 3rd (4), home (8) */
+int prompts_runner_standing(void);  /* ... and one on a base */
+/* glyphs.c: the button font's texture redrawn with the player's buttons (render thread) */
+int glyphs_is_button_font(int fmt, int w, int h, unsigned hash);
+/* guide: for the control guide's explanations, which are about the part of the game the page is for */
+unsigned glyphs_signature(int guide);   /* changes when the icons should look different */
+unsigned char *glyphs_build(const unsigned char *rgba, int w, int h, int guide, int *ow, int *oh);   /* malloc'd */
 void gecko_tick(void);
 /* unlock.c */
 int unlock_on(void);

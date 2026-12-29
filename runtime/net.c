@@ -45,7 +45,7 @@ typedef int SOCKET;
 #define CLOSESOCK close
 #endif
 
-#define NET_VERSION 4   /* 2: WiiFrames carry the control mode, raw IR points and Nunchuk motion; 4: several
+#define NET_VERSION 5   /* 2: WiiFrames carry the control mode, raw IR points and Nunchuk motion; 5: button controls; 4: several
                            accelerometer samples per retrace (3 is the gecko-netplay branch's) */
 #define MAGIC 0x4E53534Du   /* "MSSN" */
 #define MAXP 4
