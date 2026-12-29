@@ -12,6 +12,7 @@ void draw_pad(Canvas *c, float cx, float cy, float w, const char *const *lit, in
 void draw_bar(Canvas *c, float x0, float y0, float x1, float y1, float radius, Rgb g, float alpha);
 void draw_badge(Canvas *c, float cx, float cy, float r, int kind);   /* 0: a question mark, 1: a cog */
 int glyph_icon(int icon, int part);  /* the icon that does the same in this part */
+int glyphs_font_cell(float u, float v);
 int glyphs_on(void);                 /* player 1 has button controls: icons are redrawn */
 int glyph_bindings(int part, int icon, char bind[4][48]);
 int prompts_guide_part(void);        /* the control guide shows this part's page (P_*), -1: it doesn't */

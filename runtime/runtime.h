@@ -84,8 +84,9 @@ int controls_glyph_actions(int part, int icon, int out[4]);   /* the actions an 
 unsigned long long prompts_close_play(void);   /* prompts.c: the frame a close play's buttons were last on the screen */
 /* glyphs.c: the button font's texture redrawn with the player's buttons (render thread) */
 int glyphs_is_button_font(int fmt, int w, int h, unsigned hash);
-unsigned glyphs_signature(void);    /* changes when the icons should look different */
-unsigned char *glyphs_build(const unsigned char *rgba, int w, int h, int *ow, int *oh);   /* malloc'd */
+/* guide: for the control guide's explanations, which are about the part of the game the page is for */
+unsigned glyphs_signature(int guide);   /* changes when the icons should look different */
+unsigned char *glyphs_build(const unsigned char *rgba, int w, int h, int guide, int *ow, int *oh);   /* malloc'd */
 void gecko_tick(void);
 /* unlock.c */
 int unlock_on(void);

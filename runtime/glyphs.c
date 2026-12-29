@@ -314,6 +314,10 @@ int glyphs_on(void) {
     if (off < 0) off = ENV("RT_GLYPHS") && !strcmp(ENV("RT_GLYPHS"), "off");
     return !off && input_player_mode(0) == MODE_PAD;
 }
+int glyphs_font_cell(float u, float v) {   /* which icon is at u, v (1x pixels): GI_*, -1 none */
+    for (int i = 0; i < NCELLS; i++) if (u > CELLS[i].x0 && u < CELLS[i].x1 && v > CELLS[i].y0 && v < CELLS[i].y1) return CELLS[i].icon;
+    return -1;
+}
 int glyphs_is_button_font(int fmt, int w, int h, unsigned hash) { return fmt == 8 && w == 128 && h == 128 && hash == FONT_HASH && glyphs_on(); }
 
 /* the inputs an icon stands for now: 0 (keep the game's), 1, or 4 (the d-pad) */
@@ -322,30 +326,27 @@ int glyph_bindings(int part, int icon, char bind[4][48]) {
     for (int i = 0; i < n; i++) if (!input_binding_for(0, (Action)acts[i], style, bind[i], 48)) return 0;
     return n;
 }
-/* the big icons are the ones in the control guide's explanations: they follow the guide's page */
-static int cell_part(int i) {
-    int guide = prompts_guide_part(), p = controls_part(0);
-    if (guide >= 0) return i < 10 ? guide : P_OTHER;
-    return p;
-}
+static int font_part(int guide) { int p = guide ? prompts_guide_part() : -1; return p >= 0 ? p : controls_part(0); }
 int glyph_icon(int ic, int part) {   /* outside a close play, "A" and "2" (and "B" and "1") are the same thing to press */
     return part == P_OTHER && !prompts_close_now() ? (ic == GI_A ? GI_2 : ic == GI_B ? GI_1 : ic) : ic;
 }
-unsigned glyphs_signature(void) {   /* changes when the icons should look different */
-    static u64 at = ~0ull;
-    static unsigned sig;
-    if (at == g_gpu.frames) return sig;
-    at = g_gpu.frames;
+unsigned glyphs_signature(int guide) {   /* changes when the icons should look different */
+    static u64 at[2] = {~0ull, ~0ull};
+    static unsigned sig[2];
+    guide = !!guide;
+    if (at[guide] == g_gpu.frames) return sig[guide];
+    at[guide] = g_gpu.frames;
     unsigned h = 2166136261u ^ (unsigned)input_glyph_style();
-    for (int i = 0; i < NCELLS; i++) {
+    int p = font_part(guide);
+    for (int i = GI_A; i < GI_COUNT; i++) {
         char b[4][48];
-        int p = cell_part(i), n = glyph_bindings(p, glyph_icon(CELLS[i].icon, p), b);
+        int n = glyph_bindings(p, glyph_icon(i, p), b);
         h = (h ^ (unsigned)n) * 16777619u;
         for (int k = 0; k < n; k++) for (const char *q = b[k]; *q; q++) h = (h ^ (u8)*q) * 16777619u;
     }
-    return sig = h;
+    return sig[guide] = h | 1;
 }
-unsigned char *glyphs_build(const unsigned char *rgba, int w, int h, int *ow, int *oh) {
+unsigned char *glyphs_build(const unsigned char *rgba, int w, int h, int guide, int *ow, int *oh) {
     Canvas c = canvas_new(w * SC, h * SC);
     if (!c.px) return NULL;
     for (int y = 0; y < c.h; y++)   /* the original, scaled up (bilinear), premultiplied: what isn't replaced */
@@ -363,7 +364,7 @@ unsigned char *glyphs_build(const unsigned char *rgba, int w, int h, int *ow, in
         }
     for (int i = 0; i < NCELLS; i++) {
         char b[4][48];
-        int p = cell_part(i), n = glyph_bindings(p, glyph_icon(CELLS[i].icon, p), b);
+        int p = font_part(guide), n = glyph_bindings(p, glyph_icon(CELLS[i].icon, p), b);
         if (!n) continue;
         for (int y = CELLS[i].y0 * SC - SC; y < (CELLS[i].y1 + 2) * SC; y++)
             for (int x = CELLS[i].x0 * SC - SC; x < (CELLS[i].x1 + 2) * SC; x++)

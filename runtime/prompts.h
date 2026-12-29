@@ -9,6 +9,7 @@ typedef struct {
 typedef struct {
     unsigned tex;                   /* the picture to show instead */
     float x0, y0, x1, y1;           /* where: 0..1 is the draw's own quad */
+    int page;                       /* the button font: in the control guide's explanations (glyphs_build) */
 } SpriteSwap;
 enum { SPRITE_KEEP, SPRITE_HIDE, SPRITE_SWAP };
 int prompts_draw(const SpriteDraw *d, SpriteSwap *s);

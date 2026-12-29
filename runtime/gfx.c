@@ -369,8 +369,8 @@ static u8 tmem_tlut[1 << 20];   /* TMEM: palettes are loaded here (BP 0x64/0x65)
 static u64 tlut_gen;            /* bumped whenever palette contents change, so cached lookups recheck */
 
 typedef struct { u32 addr, fmt, w, h, tlut, hash; GLuint tex; int efb; u32 mode0; int next; u16 src_w, src_h;
-                 u8 hires; u8 *glyph_src; u32 glyph_sig; } TexEntry;   /* src_*: EFB area an EFB copy came from; hires: replaced from
-                                          * a texture pack; glyph_*: the button font (glyphs.c): its own picture, what is drawn on it */
+                 u8 hires; u8 *glyph_src; GLuint glyph_tex[2]; u32 glyph_sig[2]; } TexEntry;   /* src_*: EFB area an EFB copy came from; hires: replaced from
+                                          * a texture pack; glyph_*: the button font (glyphs.c): its own picture, the redrawn ones (glyphs_build) */
 static TexEntry texcache[4096];
 static u64 stat_tex_new, stat_tex_bytes, stat_verts, stat_brk[8];   /* RT_FPS counters */
 static int ntex;
@@ -380,7 +380,7 @@ static int tex_head[TEXH];
 static u32 tex_slot(u32 addr) { return (addr * 2654435761u) >> 19 & (TEXH - 1); }
 static TexEntry *tex_add(u32 addr) {
     if (ntex == (int)(sizeof texcache / sizeof *texcache)) {   /* full: start over */
-        for (int k = 0; k < ntex; k++) { glDeleteTextures(1, &texcache[k].tex); free(texcache[k].glyph_src); }
+        for (int k = 0; k < ntex; k++) { glDeleteTextures(1, &texcache[k].tex); glDeleteTextures(2, texcache[k].glyph_tex); free(texcache[k].glyph_src); }
         ntex = 0;
         memset(tex_head, 0, sizeof tex_head);
         g_gpu.efb_gen++;   /* drops this frame's fast-path entries, which point into the old slots */
@@ -504,17 +504,23 @@ unsigned gfx_texture_hash(unsigned addr, int fmt, int w, int h) {
 void gfx_textures_changed(void) { memset(tex_bound, 0, sizeof tex_bound); }
 
 /* the button font: (re)upload it redrawn with the player's buttons (glyphs.c) whenever those change */
-static void glyph_upload(TexEntry *e) {
-    u32 sig = glyphs_signature();
-    if (e->glyph_sig == sig) return;
-    e->glyph_sig = sig;
+static int font_page;   /* which of the two (gfx_draw) */
+static GLuint glyph_texture(TexEntry *e) {
+    u32 sig = glyphs_signature(font_page);
+    GLuint *t = &e->glyph_tex[font_page];
+    if (e->glyph_sig[font_page] == sig) return *t;
     int w, h;
-    u8 *img = glyphs_build(e->glyph_src, (int)e->w, (int)e->h, &w, &h);
-    if (!img) return;
-    glBindTexture(GL_TEXTURE_2D, e->tex);
+    u8 *img = glyphs_build(e->glyph_src, (int)e->w, (int)e->h, font_page, &w, &h);
+    if (!img) return e->tex;
+    e->glyph_sig[font_page] = sig;
+    if (!*t) glGenTextures(1, t);
+    glBindTexture(GL_TEXTURE_2D, *t);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
     glGenerateMipmap(GL_TEXTURE_2D);
     free(img);
+    return *t;
 }
 
 static void bind_texture(int map) {
@@ -534,7 +540,7 @@ static void bind_texture(int map) {
     if (fe->e && fe->img0 == img0 && fe->img3 == img3 && fe->tlut == tlutr && fe->frame == g_gpu.frames && fe->gen == g_gpu.efb_gen && fe->tgen == tlut_gen)
         e = fe->e;
     if (e) {
-        if (e->glyph_src) { glActiveTexture(GL_TEXTURE0 + map); glyph_upload(e); bound[map] = 0; }
+        if (e->glyph_src) goto glyphs;
         if (bound[map] != e->tex) { glActiveTexture(GL_TEXTURE0 + map); glBindTexture(GL_TEXTURE_2D, e->tex); bound[map] = e->tex; }
         if (e->mode0 != mode0 + 1) goto params;
         return;
@@ -588,14 +594,21 @@ static void bind_texture(int map) {
                 }
             }
             if (!replaced) glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-            if (glyph) { e->glyph_src = rgba; rgba = NULL; e->glyph_sig = glyphs_signature() + 1; }
+            if (glyph) { e->glyph_src = rgba; rgba = NULL; }
             free(rgba);
         }
     }
-    if (e->glyph_src) glyph_upload(e);
+    *fe = (struct Fast){img0, img3, tlutr, mode0, g_gpu.frames, g_gpu.efb_gen, tlut_gen, e};
+    if (e->glyph_src) {
+glyphs:
+        glActiveTexture(GL_TEXTURE0 + map);
+        bound[map] = glyphs_on() ? glyph_texture(e) : e->tex;
+        glBindTexture(GL_TEXTURE_2D, bound[map]);
+        if (bound[map] != e->tex) return;
+        goto params;
+    }
     glBindTexture(GL_TEXTURE_2D, e->tex);
     bound[map] = e->tex;
-    *fe = (struct Fast){img0, img3, tlutr, mode0, g_gpu.frames, g_gpu.efb_gen, tlut_gen, e};
     if (e->mode0 == mode0 + 1) return;
 params:
     glActiveTexture(GL_TEXTURE0 + map);
@@ -603,7 +616,7 @@ params:
     static const GLint wrap[4] = {GL_CLAMP_TO_EDGE, GL_REPEAT, GL_MIRRORED_REPEAT, GL_REPEAT};
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap[mode0 & 3]);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap[(mode0 >> 2) & 3]);
-    if (e->hires || e->glyph_src) {   /* a pack's picture, the redrawn button font: smooth, mipmapped */
+    if (e->hires) {   /* a pack's picture: smooth, mipmapped */
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         return;
@@ -750,7 +763,7 @@ static GLsync vfence[4], ifence[4];
 #define bidx (iring + istart)
 static u32 nbv, nbi;
 static GLuint batch_prog;
-typedef struct { GLuint prog; u32 tex[8][4]; u32 st[5]; int adapt; GLuint swap; } BatchSig;
+typedef struct { GLuint prog; u32 tex[8][4]; u32 st[5]; int adapt; GLuint swap; int page; } BatchSig;
 static BatchSig cur_sig;
 static int have_sig;
 
@@ -998,15 +1011,14 @@ static void swap_fill(GLVertex *out, u32 n, void *ctx) {
     f->fill(out, n, f->ctx);
     for (u32 i = 0; i < n && i < 4; i++) { memcpy(out[i].pos, f->pos[i], sizeof f->pos[i]); memcpy(out[i].tex[0], f->tex[i], sizeof f->tex[i]); }
 }
-static int prompt_check(u32 n, VertexFill fill, void *ctx, int map, SwapFill *out, GLuint *tex) {
+static int prompt_check(u32 n, VertexFill fill, void *ctx, int map, SwapFill *out, GLuint *tex, int *page) {
     int bank = map < 4 ? 0 : 0x20;
     u32 img0 = g_gpu.bp[0x88 + bank + (map & 3)], img3 = g_gpu.bp[0x94 + bank + (map & 3)];
     SpriteDraw d = {(int)n, (img3 & 0xFFFFFF) << 5, (int)(img0 >> 20) & 15, (int)(img0 & 0x3FF) + 1, (int)((img0 >> 10) & 0x3FF) + 1, 0, 0, 0, 0, 0, 0, 0, 0};
-    if ((d.fmt != 8 && d.fmt != 9) || d.w < 512 || d.h < 512 || ((g_gpu.xfreg[0x40] >> 7) & 31) != 5) return SPRITE_KEEP;
+    if ((d.fmt != 8 && d.fmt != 9) || ((d.w < 512 || d.h < 512) && (d.w != 128 || d.h != 128)) || ((g_gpu.xfreg[0x40] >> 7) & 31) != 5) return SPRITE_KEEP;
     GLVertex v[12];
     fill(v, n, ctx);
     float uv[12][2], e[12][2];
-    int lo = 0, hi = 0;
     for (u32 i = 0; i < n; i++) {
         const u32 *p = &g_gpu.xfmem[v[i].mtx[0] * 4], *t = &g_gpu.xfmem[v[i].mtx[4] * 4];
         for (int k = 0; k < 2; k++) {
@@ -1014,19 +1026,32 @@ static int prompt_check(u32 n, VertexFill fill, void *ctx, int map, SwapFill *ou
             uv[i][k] = u2f(t[4 * k]) * v[i].tex[0][0] + u2f(t[4 * k + 1]) * v[i].tex[0][1] + u2f(t[4 * k + 2]) + u2f(t[4 * k + 3]);
         }
         uv[i][0] *= (float)d.w; uv[i][1] *= (float)d.h;
-        if (uv[i][0] + uv[i][1] < uv[lo][0] + uv[lo][1]) lo = (int)i;
-        if (uv[i][0] + uv[i][1] > uv[hi][0] + uv[hi][1]) hi = (int)i;
     }
-    d.u0 = uv[lo][0]; d.v0 = uv[lo][1]; d.u1 = uv[hi][0]; d.v1 = uv[hi][1];
-    d.x0 = e[lo][0]; d.y0 = e[lo][1]; d.x1 = e[hi][0]; d.y1 = e[hi][1];
+    SpriteSwap s;
+    memset(&s, 0, sizeof s);
+    int hidden = 0;
+    for (u32 first = 0; first < n; first += 4) {
+        int lo = (int)first, hi = (int)first;
+        for (int i = (int)first; i < (int)first + 4; i++) {
+            if (uv[i][0] + uv[i][1] < uv[lo][0] + uv[lo][1]) lo = i;
+            if (uv[i][0] + uv[i][1] > uv[hi][0] + uv[hi][1]) hi = i;
+        }
+        d.u0 = uv[lo][0]; d.v0 = uv[lo][1]; d.u1 = uv[hi][0]; d.v1 = uv[hi][1];
+        d.x0 = e[lo][0]; d.y0 = e[lo][1]; d.x1 = e[hi][0]; d.y1 = e[hi][1];
+        if (n == 4 || (n == 12 && d.w == 1024 && d.h == 1024)) break;
+        d.n = 4;   /* several quads at once: only to leave them all out */
+        hidden += prompts_draw(&d, &s) == SPRITE_HIDE;
+        if (first + 4 >= n) return hidden * 4 == (int)n ? SPRITE_HIDE : SPRITE_KEEP;
+    }
     if (n == 12) {   /* the panel: all of it, the same way up as its texture */
         float x0 = e[0][0], x1 = x0, y0 = e[0][1], y1 = y0;
+        d.u0 = d.u1 = uv[0][0];
         for (int i = 1; i < 12; i++) { x0 = fminf(x0, e[i][0]); x1 = fmaxf(x1, e[i][0]); y0 = fminf(y0, e[i][1]); y1 = fmaxf(y1, e[i][1]); d.u0 = fminf(d.u0, uv[i][0]); d.u1 = fmaxf(d.u1, uv[i][0]); }
         int down = d.y1 >= d.y0;
         d.x0 = x0; d.x1 = x1; d.y0 = down ? y0 : y1; d.y1 = down ? y1 : y0;
     }
-    SpriteSwap s;
     int r = prompts_draw(&d, &s);
+    *page = s.page;
     if (r != SPRITE_SWAP) return r;
     /* the corners: which vertex has which, then the new ones from the quad's own two directions */
     int at[2][2] = {{-1, -1}, {-1, -1}};
@@ -1069,13 +1094,13 @@ void gfx_draw(int prim, u32 n, VertexFill fill, void *ctx) {
     k.fog = g_gpu.bp[0xF1] & (7u << 21);
     SwapFill swf;
     GLuint swap = 0;
-    int swap_map = 0;
-    if ((n == 4 || n == 12) && prim <= 1) {
+    int swap_map = 0, page = 0;
+    if ((n == 4 || n == 8 || n == 12) && prim <= 1) {
         for (int s = 0; s < ns; s++) {
             u32 tref = k.tref[s >> 1] >> ((s & 1) * 12);
             if (!((tref >> 6) & 1)) continue;
             swap_map = tref & 7;
-            int r = prompt_check(n, fill, ctx, swap_map, &swf, &swap);
+            int r = prompt_check(n, fill, ctx, swap_map, &swf, &swap, &page);
             if (r == SPRITE_HIDE) return;
             if (r == SPRITE_SWAP) { fill = swap_fill; ctx = &swf; k.swap = 0x100 | (u32)swap_map << 4 | ((tref >> 3) & 7); }
             break;
@@ -1098,6 +1123,7 @@ void gfx_draw(int prim, u32 n, VertexFill fill, void *ctx) {
     sig.st[0] = g_gpu.bp[0x00] & (3 << 14); sig.st[1] = g_gpu.bp[0x40]; sig.st[2] = g_gpu.bp[0x41];
     sig.st[3] = g_gpu.bp[0x20]; sig.st[4] = g_gpu.bp[0x21];
     sig.swap = swap;
+    sig.page = page;
     sig.adapt = projection_mode(&sig);
     if (sig.adapt && is_backdrop(n, fill, ctx)) sig.adapt = 0;
     if (ENV("RT_ASPECT_DEBUG") && (long)g_gpu.frames >= atol(ENV("RT_ASPECT_DEBUG")) && (long)g_gpu.frames < atol(ENV("RT_ASPECT_DEBUG")) + 2) {
@@ -1117,6 +1143,7 @@ void gfx_draw(int prim, u32 n, VertexFill fill, void *ctx) {
         batch_prog = prog;
         glUseProgram(prog);
         u8 tmask = 0;
+        font_page = page;
         for (int s = 0; s < ns; s++) {
             u32 tref = k.tref[s >> 1] >> ((s & 1) * 12);
             if ((tref >> 6) & 1) { bind_texture(tref & 7); tmask |= (u8)(1 << (tref & 7)); }

@@ -16,10 +16,10 @@
 #include "glyphs.h"
 #include "prompts.h"
 
-enum { S_NONE, S_HUD, S_PANELS, S_GUIDE, S_RULES, S_ICONS };
+enum { S_NONE, S_HUD, S_PANELS, S_GUIDE, S_RULES, S_ICONS, S_FONT };
 static const struct { u8 sheet, fmt; u16 w, h; u32 hash; } SHEETS[] = {
     {S_HUD, 8, 1024, 1024, 0xF1571C2Eu}, {S_PANELS, 9, 1024, 1024, 0xD718B0B4u}, {S_GUIDE, 8, 1024, 512, 0x0AE46982u}, {S_RULES, 8, 1024, 1024, 0x3FAE95BBu},
-    {S_ICONS, 9, 512, 1024, 0xFC20D091u}};
+    {S_ICONS, 9, 512, 1024, 0xFC20D091u}, {S_FONT, 8, 128, 128, 0x373663DAu}};
 static int sheet_of(const SpriteDraw *d) {
     int size = 0;
     for (size_t i = 0; i < sizeof SHEETS / sizeof *SHEETS; i++) size |= d->fmt == SHEETS[i].fmt && d->w == SHEETS[i].w && d->h == SHEETS[i].h;
@@ -292,8 +292,30 @@ static int guide_draw(const SpriteDraw *d, SpriteSwap *s) {
         return SPRITE_HIDE;
     }
     if (is_cell(d, 222, 342, 272, 396) || is_cell(d, 184, 342, 212, 396) || is_cell(d, 114, 342, 166, 396)) return pad_picture(s, P_OTHER, 0, (int)(d->u1 - d->u0) * 6, (int)(d->v1 - d->v0) * 6);
+    if (is_cell(d, 350, 66, 392, 108)) return disc_draw(s, d, P_OTHER, GI_A);   /* on the last page */
     static const u8 ROW[4] = {GI_A, GI_B, GI_1, GI_2};
     for (int i = 0; i < 4; i++) if (is_cell(d, 673 + 30 * i, 342, 703 + 30 * i, 371)) return disc_draw(s, d, P_OTHER, ROW[i]);
+    return SPRITE_KEEP;
+}
+
+/* the button font. In the control guide the icons in the explanations are about the page's part of the game, the ones in
+ * the bar below about the guide itself. And where the game says "A 2: OK" (either button) one icon is enough */
+static int font_draw(const SpriteDraw *d, SpriteSwap *s) {
+    static struct { u64 frame; int n, last; float now[16][2], was[16][2]; } f;
+    if (f.frame != g_gpu.frames) {
+        memcpy(f.was, f.now, sizeof f.was);
+        f.last = f.frame + 1 == g_gpu.frames ? f.n : 0;
+        f.n = 0;
+        f.frame = g_gpu.frames;
+    }
+    if (d->n != 4) return SPRITE_KEEP;
+    float x = (d->x0 + d->x1) / 2, y = (d->y0 + d->y1) / 2;
+    s->page = prompts_guide_part() >= 0 && fabsf(y) < 160;
+    int icon = glyphs_font_cell((d->u0 + d->u1) / 2, (d->v0 + d->v1) / 2);
+    if (s->page || controls_part(0) != P_OTHER || prompts_close_now()) return SPRITE_KEEP;
+    if ((icon == GI_1 || icon == GI_2) && f.n < 16) { f.now[f.n][0] = x; f.now[f.n][1] = y; f.n++; }
+    if (icon == GI_A || icon == GI_B)
+        for (int i = 0; i < f.last; i++) if (fabsf(f.was[i][0] - x) < 45 && fabsf(f.was[i][1] - y) < 4) return SPRITE_HIDE;
     return SPRITE_KEEP;
 }
 
@@ -314,6 +336,7 @@ int prompts_draw(const SpriteDraw *d, SpriteSwap *s) {
     case S_RULES:   /* the "Controls" button */
         if (d->n == 4 && is_cell(d, 964, 958, 1012, 1022)) return pad_picture(s, P_OTHER, 0, 48 * 6, 64 * 6);
         return SPRITE_KEEP;
+    case S_FONT: return font_draw(d, s);
     case S_ICONS:
         for (int kind = 0; kind < 2; kind++)
             if (d->n == 4 && is_cell(d, kind ? 168 : 86, 312, kind ? 250 : 166, 394))
