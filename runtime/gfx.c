@@ -18,6 +18,7 @@
 #include <string.h>
 #include "runtime.h"
 #include "gpu.h"
+#include "glyphs.h"
 #include "prompts.h"
 
 #define EFB_W 640
