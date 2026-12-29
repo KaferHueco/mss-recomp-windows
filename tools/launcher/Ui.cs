@@ -90,8 +90,8 @@ class Stack : Panel, IFit {
         int y = Pad;
         foreach (Control c in Controls) {
             if (!Ui.Shown(c)) continue;
-            if (y > Pad) y += Gap;
-            y += Ui.Place(c, Pad, y, Math.Max(Ui.S(60), w - 2 * Pad));
+            int top = y > Pad ? y + Gap : y, h = Ui.Place(c, Pad, top, Math.Max(Ui.S(60), w - 2 * Pad));
+            if (h > 0) y = top + h;   // (an empty text takes no room)
         }
         return y + Pad;
     }

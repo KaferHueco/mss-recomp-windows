@@ -751,9 +751,9 @@ class Launcher : Form {
             cards[i].Click += (s, e) => { cards[n].Focus(); cur = n; ShowPlayer(); };
             page.Controls.Add(cards[i]);
         }
-        modeBox = Drop(220);
+        modeBox = Drop(200);
         modeBox.Items.AddRange(MODE_LABELS);
-        deviceBox = Drop(230);
+        deviceBox = Drop(180);
         nunchukBox = new Toggle(false) { AccessibleName = "Nunchuk" };
         // input.c: DualShock 4 / DualSense / Switch Pro / Joy-Con motion as the Wii Remote's (swings, gyro pointer)
         motion = new Toggle(Opt("motion", "0") == "1") { AccessibleName = "Motion controls" };
@@ -817,18 +817,19 @@ class Launcher : Form {
         bool auto = IsAuto(players[cur]) && players[cur].Device != "keyboard";
         if (players[cur].Mode == "wiimote")
             foreach (var g in GROUPS) {
-                bool head = false;
-                foreach (var a in actions) {
-                    if (a.Group != g[0]) continue;
-                    if (!head) { list.Items.Add(new BindRow { Heading = g[1] }); head = true; }
+                list.Items.Add(new BindRow { Heading = g[1] });
+                var unset = new List<BindRow>();   // after the ones that do something
+                foreach (string id in new[] { "wm_charge", "wm_throw", "wm_shake", null }) foreach (var a in actions) {
+                    if (a.Group != g[0] || (id != null ? a.Id != id : a.Id == "wm_charge" || a.Id == "wm_throw" || a.Id == "wm_shake")) continue;
                     string[] plain;
                     if (!PLAIN.TryGetValue(a.Id, out plain)) plain = new[] { a.Label, null };
                     var row = new BindRow { Name = plain[0], Note = plain[1], Action = a };
                     if (auto) row.Keys.AddRange(a.Auto);
                     foreach (string b in Binds(a)) if (!row.Keys.Contains(b)) row.Keys.Add(b);
                     foreach (string b in row.Keys) row.Chips.Add(Names.Short(b));
-                    list.Items.Add(row);
+                    if (row.Keys.Count > 0) list.Items.Add(row); else unset.Add(row);
                 }
+                list.Items.AddRange(unset.ToArray());
             }
         list.EndUpdate();
         if (sel >= 0 && sel < list.Items.Count) { list.SelectedIndex = sel; list.TopIndex = top; }
@@ -1068,6 +1069,7 @@ class Launcher : Form {
     class Cheat { public string Name; public List<string> Lines = new List<string>(); public bool On; public override string ToString() { return Name; } }
     readonly List<Cheat> cheats = new List<Cheat>();
     CheckedListBox cheatList;
+    Txt noCheats;
     string GeckoFile { get { return Path.Combine(data, "gecko.ini"); } }
 
     void LoadCheats() {
@@ -1188,6 +1190,7 @@ class Launcher : Form {
     void RefreshCheats() {
         cheatList.Items.Clear();
         foreach (var c in cheats) cheatList.Items.Add(c, c.On);
+        noCheats.Visible = cheats.Count == 0;
     }
 
     // ---------------------------------------------------------------- credits
@@ -1199,7 +1202,7 @@ class Launcher : Form {
             card.Gap = Ui.S(6);
             card.Add(new Txt(what));
             if (url != null) {
-                var link = new LinkLabel { Text = url, AutoSize = true, LinkColor = Ui.Accent, BackColor = Color.Transparent };
+                var link = new LinkLabel { Text = url, AutoSize = false, Size = new Size(Ui.S(560), Ui.S(22)), LinkColor = Ui.Accent, BackColor = Color.Transparent };
                 link.LinkClicked += (s, e) => { try { Process.Start(url); } catch (Exception) { } };
                 card.Add(link);
             }
@@ -1235,6 +1238,8 @@ class Launcher : Form {
         LoadCheats();
         var page = new CheatsView();
         cheatList = new CheckedListBox { CheckOnClick = true, IntegralHeight = false, BorderStyle = BorderStyle.None, BackColor = Ui.Card, Font = Ui.F(10, false), AccessibleName = "Codes" };
+        noCheats = new Txt("No codes yet. \"Add code...\" adds one.") { BackColor = Ui.Card, Location = new Point(Ui.S(16), Ui.S(14)), Size = new Size(Ui.S(400), Ui.S(24)) };
+        cheatList.Controls.Add(noCheats);
         RefreshCheats();
         var add = new FlatBtn("Add code...");
         add.Click += (s, e) => {
