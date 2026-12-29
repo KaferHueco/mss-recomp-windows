@@ -71,8 +71,9 @@ press Play. The buttons are laid out the way the GameCube's Mario baseball game 
 - **Changeup:** hold down (or up) while you let go of A. **Bases:** right is 1st, up 2nd, left 3rd, down home.
 - **Menus:** A is OK, B is Back, Start pauses. When picking players, X is the star player and Y the special ability.
 - **The game shows your buttons.** The cards over the players, the control guide, close plays and the button hints show
-  what you have bound, for the kind of controller you use (Xbox, PlayStation, Nintendo or keyboard). `RT_GLYPHS=off`
-  keeps the game's own pictures.
+  what you have bound, for the kind of controller you use (Xbox, PlayStation, Nintendo or keyboard). **Buttons shown**
+  on the Controllers page picks one: choose Nintendo if A and B are the other way round on your controller, as on many
+  8BitDo ones, or Wii Remote for the game's own pictures.
 - Underneath it is the game's own style for a Wii Remote held sideways, which these players always use, so everything
   in the game can be reached. The "Controls" choice before a match changes nothing for them.
 - You can change any of it in the launcher: the rest of the layout stays, and **Use automatic layout** brings the

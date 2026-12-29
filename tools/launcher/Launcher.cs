@@ -397,7 +397,8 @@ class Launcher : Form {
     static bool Plays(PlayerCfg pc) { return pc.Mode == "pad" || pc.Mode == "wiimote"; }   // with inputs from the list
     static bool InMode(ActionInfo a, PlayerCfg pc) { return (a.Id.StartsWith("wm_") || a.Id.StartsWith("nc_")) == (pc.Mode == "wiimote"); }
     Toggle fullscreen, aspect43, interp, levels56, showLog, rumble, motion, texPacks, texDump, unlockAll;
-    ComboBox scale;
+    ComboBox scale, glyphs;
+    static readonly string[] GLYPHS = { "auto", "xbox", "ps", "nintendo", "off" };   // RT_GLYPHS: the buttons shown in the game
 
     Launcher() {
         Text = "Mario Super Sluggers";
@@ -707,6 +708,7 @@ class Launcher : Form {
         bool auto = IsAuto(pc) && pc.Device != "keyboard";
         nunchukBox.Checked = pc.Nunchuk || auto;
         nunchukBox.Parent.Visible = motion.Parent.Visible = pc.Mode == "wiimote";
+        glyphs.Parent.Visible = pc.Mode == "pad";
         nunchukBox.Enabled = pc.Mode == "wiimote" && !auto;
         listTitle.Text = "Player " + (cur + 1) + (!Plays(pc) ? "" : auto ? ": automatic layout" : ": your own layout");
         modeHelp.Text =
@@ -773,12 +775,18 @@ class Launcher : Form {
         nunchukBox = new Toggle(false) { AccessibleName = "Nunchuk" };
         // input.c: DualShock 4 / DualSense / Switch Pro / Joy-Con motion as the Wii Remote's (swings, gyro pointer)
         motion = new Toggle(Opt("motion", "0") == "1") { AccessibleName = "Motion controls" };
+        glyphs = Drop(110);
+        glyphs.Items.AddRange(new object[] { "Automatic", "Xbox", "PlayStation", "Nintendo", "Wii Remote" });
+        glyphs.SelectedIndex = Math.Max(0, Array.IndexOf(GLYPHS, Opt("glyphs", "auto")));
+        glyphs.SelectedIndexChanged += (s, e) => { if (!filling) SaveOptions(); };
+        glyphs.Margin = new Padding(0, Ui.S(2), 0, Ui.S(4));
         var tip = new ToolTip();
+        tip.SetToolTip(glyphs, "The button names the game shows on the screen. Pick Nintendo if A and B are the other way round on your controller");
         tip.SetToolTip(motion, "Swing and point by moving a DualShock 4, DualSense, Pro Controller or Joy-Con");
         tip.SetToolTip(nunchukBox, "Play as a Wii Remote with a Nunchuk (always on with the automatic layout)");
         foreach (Control c in new Control[] { modeBox, deviceBox }) c.Margin = new Padding(0, Ui.S(2), Ui.S(18), Ui.S(4));
         foreach (Control c in new Control[] { nunchukBox, motion }) c.Margin = new Padding(0, Ui.S(3), Ui.S(18), Ui.S(4));
-        var opts = Row(Pair("Plays with", modeBox), Pair("Device", deviceBox), Pair("Nunchuk", nunchukBox), Pair("Motion", motion));
+        var opts = Row(Pair("Plays with", modeBox), Pair("Device", deviceBox), Pair("Nunchuk", nunchukBox), Pair("Motion", motion), Pair("Buttons shown", glyphs));
         listTitle = new Txt("", 11, true, Ui.Ink);
         modeHelp = new Txt("", 9.5f, false, Ui.Muted);
         modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; if (Plays(players[cur])) players[cur].Device = "auto"; ShowPlayer(); SaveControls(); };
@@ -926,6 +934,7 @@ class Launcher : Form {
         options["scale"] = scale.SelectedIndex <= 0 ? "auto" : scale.SelectedIndex.ToString();
         options["showlog"] = showLog.Checked ? "1" : "0";
         options["rumble"] = rumble.Checked ? "1" : "0";
+        options["glyphs"] = GLYPHS[Math.Max(0, glyphs.SelectedIndex)];
         options["motion"] = motion.Checked ? "1" : "0";
         options["unlockall"] = unlockAll.Checked ? "1" : "0";
         options["texpacks"] = texPacks.Checked ? "1" : "0";
@@ -1407,6 +1416,7 @@ class Launcher : Form {
         if (interp.Checked && net == null) psi.EnvironmentVariables["RT_INTERP"] = "1";   // netplay: off (see the Netplay tab)
         if (scale.SelectedIndex > 0) psi.EnvironmentVariables["RT_SCALE"] = scale.SelectedIndex.ToString();
         if (!rumble.Checked) psi.EnvironmentVariables["RT_RUMBLE"] = "0";
+        if (glyphs.SelectedIndex > 0) psi.EnvironmentVariables["RT_GLYPHS"] = GLYPHS[glyphs.SelectedIndex];
         if (motion.Checked) psi.EnvironmentVariables["RT_MOTION"] = "1";
         if (unlockAll.Checked) psi.EnvironmentVariables["RT_UNLOCK_ALL"] = "1";
         if (!texPacks.Checked) psi.EnvironmentVariables["RT_TEXPACKS"] = "0";
