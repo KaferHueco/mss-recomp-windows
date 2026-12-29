@@ -20,6 +20,11 @@ static class Ui {
     public static readonly TextFormatFlags Wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.Left;
     public static readonly TextFormatFlags One = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
 
+    // one line's width (measured without the ellipsis flag: with it, Windows shortens the text to fit no room at all)
+    public static int TextW(string s, Font f) {
+        return TextRenderer.MeasureText(s, f, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+    }
+
     public static GraphicsPath Round(Rectangle r, int radius) {
         int d = Math.Max(2, Math.Min(radius * 2, Math.Min(r.Width, r.Height)));
         var p = new GraphicsPath();
@@ -76,7 +81,7 @@ class Txt : Label, IFit {
         AutoSize = false; Font = Ui.F(size, bold); ForeColor = color; BackColor = Color.Transparent; UseMnemonic = false; Text = text;
     }
     public Txt(string text) : this(text, 9.5f, false, Ui.Muted) { }
-    public int Fit(int w) { return Text.Length == 0 ? 0 : TextRenderer.MeasureText(Text, Font, new Size(w, 0), Ui.Wrap).Height + Ui.S(2); }
+    public int Fit(int w) { return Text.Length == 0 ? 0 : TextRenderer.MeasureText(Text, Font, new Size(w, int.MaxValue), Ui.Wrap).Height + Ui.S(2); }
     protected override void OnPaint(PaintEventArgs e) { TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ForeColor, Ui.Wrap); }
     protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Ui.Relayout(this); }
 }
@@ -264,32 +269,33 @@ class BindList : ListBox {
     protected override void OnDrawItem(DrawItemEventArgs e) {
         if (e.Index < 0 || e.Index >= Items.Count || e.Bounds.Width < 10) return;
         var row = (BindRow)Items[e.Index];
-        using (var buf = new Bitmap(e.Bounds.Width, e.Bounds.Height)) {   // drawn whole, so a press lights up without flicker
-            using (var g = Graphics.FromImage(buf)) Draw(g, row, buf.Width, buf.Height, (e.State & DrawItemState.Selected) != 0);
-            e.Graphics.DrawImageUnscaled(buf, e.Bounds.Location);
+        // drawn whole, so a press lights up without flicker (a screen-compatible buffer: text on a Bitmap comes out rough)
+        using (var buf = BufferedGraphicsManager.Current.Allocate(e.Graphics, e.Bounds)) {
+            Draw(buf.Graphics, row, e.Bounds, (e.State & DrawItemState.Selected) != 0);
+            buf.Render(e.Graphics);
         }
     }
-    void Draw(Graphics g, BindRow row, int W, int H, bool sel) {
+    void Draw(Graphics g, BindRow row, Rectangle at, bool sel) {
         g.Clear(Ui.Card);
-        int m = Ui.S(16);
+        int m = Ui.S(16), W = at.Width, H = at.Height, Y = at.Y;   // (a list item starts at x 0)
         if (row.Heading != null) {
-            using (var f = Ui.F(9, true)) TextRenderer.DrawText(g, row.Heading, f, new Rectangle(m, Ui.S(8), W - 2 * m, H - Ui.S(8)), Ui.Accent, Ui.One);
+            using (var f = Ui.F(9, true)) TextRenderer.DrawText(g, row.Heading, f, new Rectangle(m, Y + Ui.S(8), W - 2 * m, H - Ui.S(8)), Ui.Accent, Ui.One);
             return;
         }
-        if (sel) Ui.Box(g, new Rectangle(Ui.S(6), 1, W - Ui.S(12), H - 2), Ui.S(6), Ui.Tint, Ui.Tint, 0);
-        else using (var pen = new Pen(Ui.Page)) g.DrawLine(pen, m, H - 1, W - m, H - 1);
-        int split = W * 54 / 100, nw = TextRenderer.MeasureText(row.Name, Font, Size.Empty, Ui.One).Width;
-        TextRenderer.DrawText(g, row.Name, Font, new Rectangle(m, 0, split - m, H), Ui.Ink, Ui.One);
+        if (sel) Ui.Box(g, new Rectangle(Ui.S(6), Y + 1, W - Ui.S(12), H - 2), Ui.S(6), Ui.Tint, Ui.Tint, 0);
+        else using (var pen = new Pen(Ui.Page)) g.DrawLine(pen, m, Y + H - 1, W - m, Y + H - 1);
+        int split = W * 54 / 100, nw = Ui.TextW(row.Name, Font);
+        TextRenderer.DrawText(g, row.Name, Font, new Rectangle(m, Y, split - m, H), Ui.Ink, Ui.One);
         if (row.Note != null && m + nw + Ui.S(40) < split)
-            using (var f = Ui.F(8.5f, false)) TextRenderer.DrawText(g, row.Note, f, new Rectangle(m + nw + Ui.S(6), 0, split - m - nw - Ui.S(10), H), Ui.Muted, Ui.One);
+            using (var f = Ui.F(8.5f, false)) TextRenderer.DrawText(g, row.Note, f, new Rectangle(m + nw + Ui.S(6), Y, split - m - nw - Ui.S(10), H), Ui.Muted, Ui.One);
         int x = split;
         using (var f = Ui.F(9, true)) {
-            if (row.Chips.Count == 0) TextRenderer.DrawText(g, "Not set", f, new Rectangle(x, 0, W - x - m, H), Ui.Muted, Ui.One);
+            if (row.Chips.Count == 0) TextRenderer.DrawText(g, "Not set", f, new Rectangle(x, Y, W - x - m, H), Ui.Muted, Ui.One);
             for (int i = 0; i < row.Chips.Count; i++) {
-                int w = TextRenderer.MeasureText(row.Chips[i], f, Size.Empty, Ui.One).Width + Ui.S(12);
-                if (x + w > W - m) { TextRenderer.DrawText(g, "...", f, new Rectangle(x, 0, W - x, H), Ui.Muted, Ui.One); break; }
+                int w = Ui.TextW(row.Chips[i], f) + Ui.S(12);
+                if (x + w > W - m) { TextRenderer.DrawText(g, "...", f, new Rectangle(x, Y, W - x, H), Ui.Muted, Ui.One); break; }
                 bool lit = Pressed.Contains(row.Keys[i]);
-                var r = new Rectangle(x, Ui.S(5), w, H - Ui.S(10));
+                var r = new Rectangle(x, Y + Ui.S(5), w, H - Ui.S(10));
                 Ui.Box(g, r, Ui.S(5), lit ? Ui.Accent : Ui.Chip, Ui.Line, 0);
                 TextRenderer.DrawText(g, row.Chips[i], f, r, lit ? Color.White : Ui.Ink, Ui.One | TextFormatFlags.HorizontalCenter);
                 x += w + Ui.S(6);

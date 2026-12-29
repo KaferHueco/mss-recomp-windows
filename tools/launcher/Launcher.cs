@@ -745,6 +745,13 @@ class Launcher : Form {
     }
     static Label Lbl(string text) { return new Label { Text = text, AutoSize = true, ForeColor = Ui.Muted, BackColor = Color.Transparent, Margin = new Padding(0, Ui.S(6), Ui.S(8), 0) }; }
 
+    // a label that stays with its control when the line wraps
+    static Control Pair(string text, Control c) {
+        var f = Row(Lbl(text), c);
+        f.AutoSize = true; f.AutoSizeMode = AutoSizeMode.GrowAndShrink; f.WrapContents = false;
+        return f;
+    }
+
     PageView ControlsPage() {
         var page = new ControlsView();
         for (int i = 0; i < 4; i++) {
@@ -764,7 +771,7 @@ class Launcher : Form {
         tip.SetToolTip(nunchukBox, "Play as a Wii Remote with a Nunchuk (always on with the automatic layout)");
         foreach (Control c in new Control[] { modeBox, deviceBox }) c.Margin = new Padding(0, Ui.S(2), Ui.S(18), Ui.S(4));
         foreach (Control c in new Control[] { nunchukBox, motion }) c.Margin = new Padding(0, Ui.S(3), Ui.S(18), Ui.S(4));
-        var opts = Row(Lbl("Plays with"), modeBox, Lbl("Device"), deviceBox, Lbl("Nunchuk"), nunchukBox, Lbl("Motion"), motion);
+        var opts = Row(Pair("Plays with", modeBox), Pair("Device", deviceBox), Pair("Nunchuk", nunchukBox), Pair("Motion", motion));
         listTitle = new Txt("", 11, true, Ui.Ink);
         modeHelp = new Txt("", 9.5f, false, Ui.Muted);
         modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; if (players[cur].Mode == "wiimote") players[cur].Device = "auto"; ShowPlayer(); SaveControls(); };
