@@ -298,11 +298,12 @@ static int guide_draw(const SpriteDraw *d, SpriteSwap *s) {
 int prompts_draw(const SpriteDraw *d, SpriteSwap *s) {
     if (!d->w) return SPRITE_KEEP;
     int sheet = sheet_of(d);
-    if (sheet == S_NONE) return SPRITE_KEEP;
-    static long log_at = -2;   /* debugging: RT_PROMPTLOG=<frame>: the pictures drawn from the sheets in that frame */
+    static long log_at = -2;   /* debugging: RT_PROMPTLOG=<frame>: the sprites drawn in that frame */
     if (log_at == -2) log_at = ENV("RT_PROMPTLOG") ? atol(ENV("RT_PROMPTLOG")) : -1;
-    if (log_at >= 0 && (long)g_gpu.frames >= log_at && (long)g_gpu.frames < log_at + 1)
-        fprintf(stderr, "sprite sheet %d n %d (%.0f,%.0f)-(%.0f,%.0f) at %.2f %.2f %.2f %.2f\n", sheet, d->n, d->u0, d->v0, d->u1, d->v1, d->x0, d->y0, d->x1, d->y1);
+    if (log_at >= 0 && (long)g_gpu.frames == log_at)
+        fprintf(stderr, "sprite sheet %d %08X %dx%d n %d (%.0f,%.0f)-(%.0f,%.0f) at %.2f %.2f %.2f %.2f\n", sheet, gfx_texture_hash(d->addr, d->fmt, d->w, d->h), d->w, d->h,
+                d->n, d->u0, d->v0, d->u1, d->v1, d->x0, d->y0, d->x1, d->y1);
+    if (sheet == S_NONE) return SPRITE_KEEP;
     if (!glyphs_on()) return SPRITE_KEEP;
     switch (sheet) {
     case S_HUD: return hud_draw(d, s);
