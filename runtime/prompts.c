@@ -16,10 +16,11 @@
 #include "glyphs.h"
 #include "prompts.h"
 
-enum { S_NONE, S_HUD, S_PANELS, S_GUIDE, S_RULES, S_ICONS, S_FONT, S_TEAMS };
+enum { S_NONE, S_HUD, S_PANELS, S_GUIDE, S_RULES, S_ICONS, S_FONT, S_TEAMS, S_STRAP };
 static const struct { u8 sheet, fmt; u16 w, h; u32 hash; } SHEETS[] = {
     {S_HUD, 8, 1024, 1024, 0xF1571C2Eu}, {S_PANELS, 9, 1024, 1024, 0xD718B0B4u}, {S_GUIDE, 8, 1024, 512, 0x0AE46982u}, {S_RULES, 8, 1024, 1024, 0x3FAE95BBu},
-    {S_ICONS, 9, 512, 1024, 0xFC20D091u}, {S_FONT, 8, 128, 128, 0x373663DAu}, {S_TEAMS, 8, 1024, 1024, 0xE3D45678u}};
+    {S_ICONS, 9, 512, 1024, 0xFC20D091u}, {S_FONT, 8, 128, 128, 0x373663DAu}, {S_TEAMS, 8, 1024, 1024, 0xE3D45678u},
+    {S_STRAP, 9, 1024, 1024, 0x5D12E713u}};
 static int sheet_of(const SpriteDraw *d) {
     int size = 0;
     for (size_t i = 0; i < sizeof SHEETS / sizeof *SHEETS; i++) size |= d->fmt == SHEETS[i].fmt && d->w == SHEETS[i].w && d->h == SHEETS[i].h;
@@ -166,6 +167,7 @@ static struct { u64 frame; int n, on, left, player[8]; float x0, y0, x1, y1; } c
 static int card_draw(int sheet, const SpriteDraw *d, SpriteSwap *s) {
     if (card.frame != g_gpu.frames) { card.frame = g_gpu.frames; card.n = card.on = 0; }
     if (sheet == S_PANELS) {
+        if (d->n == 4 && card.on && card.left) { card.left--; return SPRITE_HIDE; }   /* (some of the hands are from this sheet) */
         if (d->n != 12 || !inside(d, 792, 78, 806, 152)) return SPRITE_KEEP;
         card.on = card.n < 8 && local_player(card.player[card.n]) >= 0;
         card.left = 10;
@@ -181,6 +183,7 @@ static int card_draw(int sheet, const SpriteDraw *d, SpriteSwap *s) {
     if (!card.on || !card.left) return SPRITE_KEEP;
     card.left--;
     if (d->n != 4) return SPRITE_KEEP;
+    if (is_cell(d, 456, 594, 550, 644)) { card.on = 0; return SPRITE_KEEP; }   /* "Point at the screen": still so */
     if (!inside(d, 80, 818, 212, 1006)) return SPRITE_HIDE;
     card.on = 0;
     int pl = local_player(card.player[card.n - 1]), part = pl < 0 ? P_FIELD : controls_part(pl);
@@ -319,6 +322,43 @@ static int font_draw(const SpriteDraw *d, SpriteSwap *s) {
     return SPRITE_KEEP;
 }
 
+/* instead of the wrist strap: the controller and what its buttons do */
+typedef struct { Prompt p[8]; int n; } Sheet;
+static void paint_strap(Canvas *c, const void *arg) {
+    const Sheet *a = arg;
+    static const Rgb PAPER = {1, 1, 1}, INK = {0.13f, 0.16f, 0.20f};
+    draw_bar(c, 0, 0, c->w, c->h, 0, PAPER, 1);
+    draw_text(c, c->w * 0.5f, c->h * 0.11f, c->w * 0.8f, c->h * 0.055f, "CONTROLS", INK);
+    draw_pad(c, c->w * 0.24f, c->h * 0.53f, c->w * 0.38f, NULL, 0);
+    for (int i = 0; i < a->n; i++) {
+        float y = c->h * (0.22f + 0.70f * ((float)i + 0.5f) / (float)a->n), h = c->h * 0.034f, x = c->w * 0.56f, w = text_width(a->p[i].word, h);
+        paint_button(c, c->w * 0.505f, y, c->h * 0.036f, c->w * 0.042f, &a->p[i]);
+        if (w > c->w * 0.40f) w = c->w * 0.40f;
+        draw_text(c, x + w / 2, y, w, h, a->p[i].word, INK);
+    }
+}
+static int strap_screen(SpriteSwap *s) {
+    static const struct { Action a; const char *what; } ROW[] = {
+        {ACT_MOVE_UP, "MOVE - CURVE - PICK A BASE"}, {ACT_BAT_SWING, "SWING - PITCH - THROW - JUMP"}, {ACT_FIELD_DASH, "DASH - BUNT - PICK OFF"},
+        {ACT_RUN_ADVANCE, "RUNNERS ADVANCE - STEAL"}, {ACT_RUN_RETURN, "RUNNERS GO BACK - SWITCH FIELDER"}, {ACT_BAT_STAR, "STAR SWING - STAR PITCH"},
+        {ACT_PT_UP, "POINTER"}, {ACT_MENU_PAUSE, "PAUSE"}};
+    Sheet a;
+    char key[256];
+    memset(&a, 0, sizeof a);
+    size_t k = (size_t)snprintf(key, sizeof key, "strap %d", input_glyph_style());
+    for (size_t i = 0; i < sizeof ROW / sizeof *ROW; i++) {
+        Prompt *p = &a.p[a.n];
+        int stick = ROW[i].a == ACT_MOVE_UP || ROW[i].a == ACT_PT_UP, ok = 1;
+        if (!prompt_action(p, 0, ROW[i].a, ROW[i].what)) continue;
+        for (int d = 1; stick && d < 4; d++) ok &= input_binding_for(0, (Action)(ROW[i].a + d), p->style, p->bind[d], 48);
+        if (stick && ok) p->n = 4;
+        k += (size_t)snprintf(key + k, k < sizeof key ? sizeof key - k : 0, " %s", p->bind[0]);
+        if (k >= sizeof key) k = sizeof key - 1;
+        a.n++;
+    }
+    return show(s, picture(key, 1280, 896, paint_strap, &a));
+}
+
 int prompts_draw(const SpriteDraw *d, SpriteSwap *s) {
     if (!d->w) return SPRITE_KEEP;
     int sheet = sheet_of(d);
@@ -340,6 +380,9 @@ int prompts_draw(const SpriteDraw *d, SpriteSwap *s) {
         if (d->n == 4 && (inside(d, 474, 580, 552, 658) || inside(d, 552, 580, 630, 658) || inside(d, 474, 650, 552, 728)))
             return pad_picture(s, P_OTHER, 0, (int)(d->u1 - d->u0) * 5, (int)(d->v1 - d->v0) * 5);
         return SPRITE_KEEP;
+    case S_STRAP:   /* the wrist strap's safety screen, while the game starts: nothing to strap on */
+        if (d->n != 4 || d->u1 - d->u0 < 500) return SPRITE_KEEP;
+        return strap_screen(s);
     case S_FONT: return font_draw(d, s);
     case S_ICONS:
         for (int kind = 0; kind < 2; kind++)

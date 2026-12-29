@@ -374,6 +374,9 @@ unsigned char *glyphs_build(const unsigned char *rgba, int w, int h, int guide, 
         if (n == 4) draw_movement(&c, cx, cy, r, maxhw, b, input_glyph_style());
         else draw_binding(&c, cx, cy, r, maxhw, b[0], input_glyph_style());
     }
+    /* "shake [the remote]" and the like */
+    for (int y = 108 * SC; y < 128 * SC; y++) for (int x = 82 * SC; x < 128 * SC; x++) memset(c.px + 4 * (y * c.w + x), 0, 4 * sizeof(float));
+    draw_pad(&c, 104.5f * SC, 118 * SC, 27 * SC, NULL, 0);
     *ow = c.w; *oh = c.h;
     return canvas_bytes(&c, 0);
 }
