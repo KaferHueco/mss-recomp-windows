@@ -1444,8 +1444,10 @@ class Launcher : Form {
             for (int i = 0; i < f.pages.Count; i++) {
                 f.Go(i);
                 Application.DoEvents();
+                end = DateTime.Now.AddSeconds(0.5);
+                while (DateTime.Now < end) { Application.DoEvents(); Thread.Sleep(20); }
                 using (var bmp = new Bitmap(f.Width, f.Height)) {
-                    f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height));
+                    using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(f.Location, Point.Empty, f.Size);
                     bmp.Save(args[1] + i + ".png");
                 }
             }
