@@ -18,7 +18,7 @@
 
 enum { S_NONE, S_HUD, S_PANELS, S_GUIDE, S_RULES, S_ICONS };
 static const struct { u8 sheet, fmt; u16 w, h; u32 hash; } SHEETS[] = {
-    {S_HUD, 8, 1024, 1024, 0xF1571C2Eu}, {S_PANELS, 8, 1024, 1024, 0xD718B0B4u}, {S_GUIDE, 8, 1024, 512, 0x0AE46982u}, {S_RULES, 8, 1024, 1024, 0x3FAE95BBu},
+    {S_HUD, 8, 1024, 1024, 0xF1571C2Eu}, {S_PANELS, 9, 1024, 1024, 0xD718B0B4u}, {S_GUIDE, 8, 1024, 512, 0x0AE46982u}, {S_RULES, 8, 1024, 1024, 0x3FAE95BBu},
     {S_ICONS, 9, 512, 1024, 0xFC20D091u}};
 static int sheet_of(const SpriteDraw *d) {
     int size = 0;
