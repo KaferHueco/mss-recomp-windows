@@ -204,8 +204,9 @@ static int card_draw(int sheet, const SpriteDraw *d, SpriteSwap *s) {
         /* the quad to draw, in the word's own directions: the panel's place around it */
         float w = d->x1 - d->x0, h = d->y1 - d->y0;
         if (!s->tex || w == 0 || h == 0) return SPRITE_KEEP;
-        s->x0 = (card.x0 - d->x0) / w; s->x1 = (card.x1 - d->x0) / w;
-        s->y0 = (card.y0 - d->y0) / h; s->y1 = (card.y1 - d->y0) / h;
+        int fx = (card.x1 - card.x0) * w < 0, fy = (card.y1 - card.y0) * h < 0;
+        s->x0 = ((fx ? card.x1 : card.x0) - d->x0) / w; s->x1 = ((fx ? card.x0 : card.x1) - d->x0) / w;
+        s->y0 = ((fy ? card.y1 : card.y0) - d->y0) / h; s->y1 = ((fy ? card.y0 : card.y1) - d->y0) / h;
         return SPRITE_SWAP;
     }
     return SPRITE_KEEP;
