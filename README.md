@@ -38,7 +38,8 @@ extract it, and drag your disc image onto `build-windows.bat` in the new folder.
 
 ## The launcher
 
-- **Controls:** set up players 1 to 4 (see below).
+- **Controllers:** who plays with what, and what every button does (see below). A button lights up in the list while
+  you press it, so you can see your controller working.
 - **Game:** fullscreen, 4:3, internal resolution, texture packs, rumble, **Unlock everything**, a log
   window for troubleshooting, and buttons to open the saves, mods and textures folders.
 - **Cheats:** Gecko codes (see below).
@@ -51,7 +52,7 @@ stretching, and wider windows just show more to the sides.
 ## Controls
 
 Each player (1 to 4) has a control mode, a device, and their own binds. Pick the player at the top of the
-Controls tab.
+Controllers page.
 
 **Emulated Wii Remote** works like Dolphin: you bind your keyboard, mouse or controller to the Wii
 Remote and Nunchuk buttons, the Nunchuk stick, the pointer, tilt and motions (swing, shake, pitch up,
@@ -72,7 +73,10 @@ pitch down). You then pick the game's control scheme in its own Controls screen,
   | Start / Back / Guide | + / - / HOME | + (pause) / - / HOME |
   | D-pad, stick clicks | D-pad, 1 and 2 | D-pad, 1 and 2 |
 
-  It plays as a Wii Remote with a Nunchuk. Binding any controller input yourself turns it off for that player.
+  It plays as a Wii Remote with a Nunchuk. In the launcher you can change any of it: the rest of the layout stays, and
+  **Use automatic layout** brings the standard one back.
+- **Players join by using their controller**: the first one used is Player 1, the next Player 2, and so on up to 4.
+  To tie a player to one controller instead, pick it under **Device**.
 - The motions play once per press (Shake keeps going while held). Pitching: Pitch Up winds up, Pitch
   Down throws (quickly one after the other: an uncharged pitch). Batting: Pitch Down alone is a slap hit,
   Pitch Up then Pitch Down a charged hit. Running: any motion.
@@ -80,7 +84,7 @@ pitch down). You then pick the game's control scheme in its own Controls screen,
   starts upright, and a small message in the corner shows which way it's set.
 - Tick **Nunchuk plugged in** if you want the Nunchuk.
 - Xbox, PlayStation, Switch and 8BitDo controllers are recognised by name. Any other controller works with its
-  raw buttons and sticks (the automatic layout guesses their order; bind them yourself if it guesses wrong).
+  raw buttons and sticks (the automatic layout guesses their order; change them yourself if it guesses wrong).
 
 **Real Wii Remote** uses an actual Wii Remote paired with Windows. Go to Settings, Bluetooth & devices,
 Add device, Bluetooth, then press the red sync button under the battery cover (or 1 and 2 together) and
@@ -95,7 +99,7 @@ good or bad.
 The device for each player can be any device, the keyboard and mouse, controller 1 to 4, or Wii Remote
 1 to 4. The pointer follows the mouse exactly. Rumble goes to the player's controller.
 
-**Controller motion** (Controls tab): with a DualShock 4, DualSense, Switch Pro Controller or Joy-Con, swinging
+**Controller motion** (Controllers page): with a DualShock 4, DualSense, Switch Pro Controller or Joy-Con, swinging
 and tilting the controller moves the Wii Remote, and turning it moves the pointer. Hold it like a remote, its far
 edge (a Joy-Con's top end) toward the screen. Two Joy-Cons used together swing with the right one. The bound
 Swing / Pitch buttons still work.
