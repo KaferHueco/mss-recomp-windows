@@ -393,7 +393,7 @@ class Launcher : Form {
     bool filling;
     readonly SortedDictionary<int, string> pads = new SortedDictionary<int, string>();   // connected controllers by slot (WatchPads)
     static readonly string[] MODES = { "off", "wiimote", "real" };
-    static readonly string[] MODE_LABELS = { "Not playing", "Controller, keyboard or mouse", "Real Wii Remote" };
+    static readonly string[] MODE_LABELS = { "Not playing", "Controller or keyboard", "Real Wii Remote" };
     Toggle fullscreen, aspect43, interp, levels56, showLog, rumble, motion, texPacks, texDump, unlockAll;
     ComboBox scale;
 
@@ -401,6 +401,8 @@ class Launcher : Form {
         Text = "Mario Super Sluggers";
         try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }   // the baseball (launcher.ico, built into the .exe)
         using (var g = CreateGraphics()) Ui.Scale = g.DpiX / 96f;
+        float us;   // testing: MSS_UI_SCALE=1.5
+        if (float.TryParse(Environment.GetEnvironmentVariable("MSS_UI_SCALE"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out us) && us > 0) Ui.Scale = us;
         AutoScaleMode = AutoScaleMode.None;   // (the controls scale themselves: Ui.S)
         Font = Ui.F(9.5f, false);
         BackColor = Ui.Page;
@@ -751,9 +753,9 @@ class Launcher : Form {
             cards[i].Click += (s, e) => { cards[n].Focus(); cur = n; ShowPlayer(); };
             page.Controls.Add(cards[i]);
         }
-        modeBox = Drop(200);
+        modeBox = Drop(175);
         modeBox.Items.AddRange(MODE_LABELS);
-        deviceBox = Drop(180);
+        deviceBox = Drop(190);
         nunchukBox = new Toggle(false) { AccessibleName = "Nunchuk" };
         // input.c: DualShock 4 / DualSense / Switch Pro / Joy-Con motion as the Wii Remote's (swings, gyro pointer)
         motion = new Toggle(Opt("motion", "0") == "1") { AccessibleName = "Motion controls" };
@@ -762,7 +764,7 @@ class Launcher : Form {
         tip.SetToolTip(nunchukBox, "Play as a Wii Remote with a Nunchuk (always on with the automatic layout)");
         foreach (Control c in new Control[] { modeBox, deviceBox }) c.Margin = new Padding(0, Ui.S(2), Ui.S(18), Ui.S(4));
         foreach (Control c in new Control[] { nunchukBox, motion }) c.Margin = new Padding(0, Ui.S(3), Ui.S(18), Ui.S(4));
-        var opts = Row(Lbl("Plays with"), modeBox, Lbl("Device"), deviceBox, Lbl("Nunchuk"), nunchukBox, Lbl("Motion controls"), motion);
+        var opts = Row(Lbl("Plays with"), modeBox, Lbl("Device"), deviceBox, Lbl("Nunchuk"), nunchukBox, Lbl("Motion"), motion);
         listTitle = new Txt("", 11, true, Ui.Ink);
         modeHelp = new Txt("", 9.5f, false, Ui.Muted);
         modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; if (players[cur].Mode == "wiimote") players[cur].Device = "auto"; ShowPlayer(); SaveControls(); };
@@ -1118,7 +1120,7 @@ class Launcher : Form {
     }
 
     // the folder build-windows.bat is in (the build folder's parent), null if the build folder was moved
-    string Builder { get { string b = Path.Combine(Path.GetDirectoryName(dir.TrimEnd('\\')), "build-windows.bat"); return File.Exists(b) ? b : null; } }
+    string Builder { get { string b = Path.Combine(Path.GetDirectoryName(dir.TrimEnd('\\', '/')), "build-windows.bat"); return File.Exists(b) ? b : null; } }
 
     const string WHY_REBUILD =
         "changes the game's instructions, not only its data (or inserts instructions of its own, C2 lines). This port runs " +
