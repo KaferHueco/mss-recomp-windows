@@ -303,6 +303,7 @@ void wpad_tick(CPU *c) {
         net_tick(ticks, &local, g_wii);
     } else
         for (int pl = 0; pl < 4; pl++) build_frame(pl, wpad_channel_of(pl), &g_wii[wpad_channel_of(pl)]);
+    controls_begin_tick();   /* button controls: the game's control style (controls.c) */
     for (int ch = 0; ch < 4; ch++) {
         if (!(g_wii[ch].flags & WF_PRESENT)) continue;
         if (!announced[ch]) {
