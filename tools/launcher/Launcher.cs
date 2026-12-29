@@ -741,7 +741,7 @@ class Launcher : Form {
         f.Controls.AddRange(cs);
         return f;
     }
-    static Label Tag(string text) { return new Label { Text = text, AutoSize = true, ForeColor = Ui.Muted, BackColor = Color.Transparent, Margin = new Padding(0, Ui.S(6), Ui.S(8), 0) }; }
+    static Label Lbl(string text) { return new Label { Text = text, AutoSize = true, ForeColor = Ui.Muted, BackColor = Color.Transparent, Margin = new Padding(0, Ui.S(6), Ui.S(8), 0) }; }
 
     PageView ControlsPage() {
         var page = new ControlsView();
@@ -762,14 +762,14 @@ class Launcher : Form {
         tip.SetToolTip(nunchukBox, "Play as a Wii Remote with a Nunchuk (always on with the automatic layout)");
         foreach (Control c in new Control[] { modeBox, deviceBox }) c.Margin = new Padding(0, Ui.S(2), Ui.S(18), Ui.S(4));
         foreach (Control c in new Control[] { nunchukBox, motion }) c.Margin = new Padding(0, Ui.S(3), Ui.S(18), Ui.S(4));
-        var opts = Row(Tag("Plays with"), modeBox, Tag("Device"), deviceBox, Tag("Nunchuk"), nunchukBox, Tag("Motion controls"), motion);
+        var opts = Row(Lbl("Plays with"), modeBox, Lbl("Device"), deviceBox, Lbl("Nunchuk"), nunchukBox, Lbl("Motion controls"), motion);
         listTitle = new Txt("", 11, true, Ui.Ink);
         modeHelp = new Txt("", 9.5f, false, Ui.Muted);
         modeBox.SelectedIndexChanged += (s, e) => { if (filling) return; players[cur].Mode = MODES[modeBox.SelectedIndex]; if (players[cur].Mode == "wiimote") players[cur].Device = "auto"; ShowPlayer(); SaveControls(); };
         deviceBox.SelectedIndexChanged += (s, e) => { if (filling || deviceBox.SelectedIndex < 0) return; players[cur].Device = Devices(players[cur].Mode)[deviceBox.SelectedIndex].Key; ShowPlayer(); SaveControls(); };
         nunchukBox.CheckedChanged += (s, e) => { if (filling) return; players[cur].Nunchuk = nunchukBox.Checked; SaveControls(); };
         list = new BindList { AccessibleName = "Inputs" };
-        list.DoubleClick += (s, e) => Capture(true);
+        list.DoubleClick += (s, e) => SetInput(true);
         list.MouseUp += (s, e) => {
             if (e.Button != MouseButtons.Right) return;
             int i = list.IndexFromPoint(e.Location);
@@ -778,9 +778,9 @@ class Launcher : Form {
         };
         list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) ClearSelected(); };
         var change = new FlatBtn("Change...", true);
-        change.Click += (s, e) => Capture(true);
+        change.Click += (s, e) => SetInput(true);
         var add = new FlatBtn("Add another...");
-        add.Click += (s, e) => Capture(false);
+        add.Click += (s, e) => SetInput(false);
         var clear = new FlatBtn("Remove");
         clear.Click += (s, e) => ClearSelected();
         autoBtn = new FlatBtn("Use automatic layout");
@@ -837,7 +837,7 @@ class Launcher : Form {
     ActionInfo Selected { get { return list.SelectedItem != null ? ((BindRow)list.SelectedItem).Action : null; } }
 
     // asks for an input for the selected action. replace: instead of what it has of that kind (controller, or keyboard and mouse)
-    void Capture(bool replace) {
+    void SetInput(bool replace) {
         var a = Selected;
         if (a == null) { modeHelp.Text = "Pick an input in the list first."; return; }
         string got = null;
@@ -865,8 +865,8 @@ class Launcher : Form {
         var row = (BindRow)list.SelectedItem;
         var a = row.Action;
         var m = new ContextMenuStrip();
-        m.Items.Add("Change...", null, (s, e) => Capture(true));
-        m.Items.Add("Add another...", null, (s, e) => Capture(false));
+        m.Items.Add("Change...", null, (s, e) => SetInput(true));
+        m.Items.Add("Add another...", null, (s, e) => SetInput(false));
         if (row.Keys.Count > 0) m.Items.Add(new ToolStripSeparator());
         foreach (string b in row.Keys) {
             string bb = b;
@@ -999,11 +999,11 @@ class Launcher : Form {
         page.Body.Add(
             netStatus, netCancel, interpWarn,
             new CardBox("Host a game").Add(
-                Row(Tag("UDP port"), hostPort, netPlayers, host),
+                Row(Lbl("UDP port"), hostPort, netPlayers, host),
                 new Txt("Tell the others your address and the port: " + LocalAddresses() + " on your network. Over the internet they need " +
                         "your public address (search \"what is my IP\") and your router must forward the UDP port to this PC, or use a " +
                         "virtual LAN such as Tailscale or ZeroTier.")),
-            new CardBox("Join a game").Add(Row(Tag("Host address:port"), joinAddr, join)),
+            new CardBox("Join a game").Add(Row(Lbl("Host address:port"), joinAddr, join)),
             new CardBox("Session").Add(
                 new Setting("Input delay", "The host's setting is used", netDelay),
                 new Txt("Everyone plays with their own Player 1 controls. The host's save is used for the session (unlocked characters and stadiums); nobody's own save changes.")));
